@@ -1,0 +1,5 @@
+package forum.network;
+import com.google.gson.Gson;import forum.model.*;import java.io.*;import java.net.*;import java.nio.charset.StandardCharsets;import java.util.Map;
+public class TcpClient implements AutoCloseable { private final Socket socket;private final DataInputStream in;private final DataOutputStream out;private final Gson gson=new Gson();public TcpClient(String host,int port)throws IOException{socket=new Socket();socket.connect(new InetSocketAddress(host,port),5000);socket.setSoTimeout(15000);in=new DataInputStream(socket.getInputStream());out=new DataOutputStream(socket.getOutputStream());} public synchronized Response call(String type,String token,Map<String,Object> data)throws IOException{byte[] b=gson.toJson(new Request(type,token,data)).getBytes(StandardCharsets.UTF_8);if(b.length>8*1024*1024)throw new IOException("Yêu cầu quá lớn");out.writeInt(b.length);out.write(b);out.flush();int n=in.readInt();if(n<0||n>8*1024*1024)throw new IOException("Phản hồi không hợp lệ");return gson.fromJson(new String(in.readNBytes(n),StandardCharsets.UTF_8),Response.class);} public void close()throws IOException{socket.close();} }
+
+
