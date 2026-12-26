@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -82,7 +83,11 @@ public class ClientFrame extends JFrame {
     private Session ws;
     private final Gson gson = new Gson();
     private final List<Preview> imagePreviews = new ArrayList<>();
+    private final Map<String, String> replyRequestIds = new LinkedHashMap<>();
     private Timer resizeTimer;
+    private Timer feedRefreshTimer;
+    private SwingWorker<List<Map<String, Object>>, Void> feedWorker;
+    private boolean refreshPending;
     private SwingWorker<List<ScaledPreview>, Void> previewWorker;
     private int previewGeneration;
     private boolean leftVisible, rightVisible;
@@ -134,6 +139,8 @@ public class ClientFrame extends JFrame {
             schedulePreviewFit();
         });
         resizeTimer.setRepeats(false);
+        feedRefreshTimer = new Timer(180, e -> refreshFeedNow());
+        feedRefreshTimer.setRepeats(false);
         addComponentListener(new ComponentAdapter() {
             @Override public void componentResized(ComponentEvent e) { resizeTimer.restart(); }
         });
@@ -511,8 +518,18 @@ public class ClientFrame extends JFrame {
     }
 
     private void refreshFeed() {
+        if (feedRefreshTimer == null) refreshFeedNow();
+        else feedRefreshTimer.restart();
+    }
+
+    private void refreshFeedNow() {
+        if (feedWorker != null && !feedWorker.isDone()) {
+            refreshPending = true;
+            return;
+        }
+        int previousScroll = feedScroll.getVerticalScrollBar().getValue();
         setStatus("Đang tải bảng tin...", false);
-        new SwingWorker<List<Map<String, Object>>, Void>() {
+        feedWorker = new SwingWorker<List<Map<String, Object>>, Void>() {
             @Override protected List<Map<String, Object>> doInBackground() throws Exception {
                 Response response = call("LIST", Map.of());
                 if (!response.ok) throw new IllegalArgumentException(response.message);
@@ -529,17 +546,24 @@ public class ClientFrame extends JFrame {
             @Override protected void done() {
                 try {
                     List<Map<String, Object>> posts = get();
-                    render(posts);
+                    render(posts, previousScroll);
                     setStatus(posts.isEmpty() ? "Chưa có bài viết nào." : "Đã cập nhật bảng tin.", false);
                 } catch (Exception ex) {
                     setStatus(message(ex), true);
                     if (feedPanel.getComponentCount() == 0) showEmpty("Không tải được bảng tin. Kiểm tra server rồi chọn Làm mới.");
+                } finally {
+                    feedWorker = null;
+                    if (refreshPending) {
+                        refreshPending = false;
+                        refreshFeed();
+                    }
                 }
             }
-        }.execute();
+        };
+        feedWorker.execute();
     }
 
-    private void render(List<Map<String, Object>> posts) {
+    private void render(List<Map<String, Object>> posts, int previousScroll) {
         previewGeneration++;
         if (previewWorker != null) previewWorker.cancel(true);
         feedPanel.removeAll();
@@ -553,6 +577,10 @@ public class ClientFrame extends JFrame {
         }
         feedPanel.revalidate();
         feedPanel.repaint();
+        SwingUtilities.invokeLater(() -> {
+            int max = feedScroll.getVerticalScrollBar().getMaximum() - feedScroll.getVerticalScrollBar().getVisibleAmount();
+            feedScroll.getVerticalScrollBar().setValue(Math.min(previousScroll, Math.max(0, max)));
+        });
     }
 
     private void showEmpty(String text) {
@@ -784,7 +812,7 @@ public class ClientFrame extends JFrame {
             JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
             controls.setOpaque(false);
             JButton replyButton = ForumTheme.softButton("Trả lời");
-            replyButton.addActionListener(e -> promptReply(postId, commentData));
+            replyButton.addActionListener(e -> promptReply(postId, commentData, replyButton));
             controls.add(replyButton);
             if (username.equals(author)) {
                 JButton deleteButton = ForumTheme.softButton("Xóa");
@@ -805,20 +833,54 @@ public class ClientFrame extends JFrame {
         field.setToolTipText("Viết bình luận...");
         field.getAccessibleContext().setAccessibleName("Viết bình luận");
         JButton send = ForumTheme.primaryButton("Gửi");
+        JLabel feedback = ForumTheme.muted(" ");
+        feedback.getAccessibleContext().setAccessibleName("Trạng thái gửi bình luận");
+        final String[] pendingBody = {null};
+        final String[] requestId = {null};
         Runnable submit = () -> {
             String text = field.getText().trim();
-            if (text.isEmpty()) return;
+            if (text.isEmpty() || !send.isEnabled()) return;
+            if (!text.equals(pendingBody[0])) {
+                pendingBody[0] = text;
+                requestId[0] = UUID.randomUUID().toString();
+            }
             Map<String, Object> data = new HashMap<>();
             data.put("postId", postId);
             data.put("body", text);
+            data.put("requestId", requestId[0]);
             if (parentId != null) data.put("parentId", parentId);
-            runAction("COMMENT", data, () -> { field.setText(""); send.setEnabled(true); refreshFeed(); });
+            send.setEnabled(false);
+            field.setEnabled(false);
+            feedback.setText("Đang gửi bình luận…");
+            new SwingWorker<Response, Void>() {
+                @Override protected Response doInBackground() throws Exception { return call("COMMENT", data); }
+                @Override protected void done() {
+                    try {
+                        Response response = get();
+                        if (!response.ok) throw new IllegalArgumentException(response.message);
+                        field.setText("");
+                        pendingBody[0] = null;
+                        requestId[0] = null;
+                        feedback.setText("Đã gửi bình luận.");
+                        setStatus("Đã cập nhật.", false);
+                        refreshFeed();
+                    } catch (Exception ex) {
+                        String error = message(ex);
+                        feedback.setText(error);
+                        setStatus(error, true);
+                    } finally {
+                        field.setEnabled(true);
+                        send.setEnabled(true);
+                    }
+                }
+            }.execute();
         };
         send.addActionListener(e -> submit.run());
         field.addActionListener(e -> submit.run());
         composerPanel.add(ForumTheme.avatar(username, 32), BorderLayout.WEST);
         composerPanel.add(field, BorderLayout.CENTER);
         composerPanel.add(send, BorderLayout.EAST);
+        composerPanel.add(feedback, BorderLayout.SOUTH);
         return composerPanel;
     }
 
@@ -947,14 +1009,37 @@ public class ClientFrame extends JFrame {
                 == JOptionPane.YES_OPTION) runAction("DELETE_COMMENT", Map.of("id", id), this::refreshFeed);
     }
 
-    private void promptReply(long postId, Map<String, Object> parent) {
+    private void promptReply(long postId, Map<String, Object> parent, JButton replyButton) {
         long commentId = ((Number) parent.get("id")).longValue();
         String parentBody = String.valueOf(parent.get("body")).replaceAll("\\s+", " ").trim();
         String excerpt = parentBody.length() > 100 ? parentBody.substring(0, 97) + "…" : parentBody;
         String reply = JOptionPane.showInputDialog(this,
                 "Đang trả lời " + parent.get("author") + ":\n“" + excerpt + "”\n\nNội dung trả lời");
         if (reply == null || reply.isBlank()) return;
-        runAction("COMMENT", Map.of("postId", postId, "parentId", commentId, "body", reply.trim()), this::refreshFeed);
+        String body = reply.trim();
+        String key = postId + ":" + commentId + ":" + body;
+        String requestId = replyRequestIds.computeIfAbsent(key, ignored -> UUID.randomUUID().toString());
+        while (replyRequestIds.size() > 256) replyRequestIds.remove(replyRequestIds.keySet().iterator().next());
+        Map<String, Object> data = Map.of("postId", postId, "parentId", commentId,
+                "body", body, "requestId", requestId);
+        replyButton.setEnabled(false);
+        setStatus("Đang gửi trả lời…", false);
+        new SwingWorker<Response, Void>() {
+            @Override protected Response doInBackground() throws Exception { return call("COMMENT", data); }
+            @Override protected void done() {
+                try {
+                    Response response = get();
+                    if (!response.ok) throw new IllegalArgumentException(response.message);
+                    replyRequestIds.remove(key);
+                    setStatus("Đã gửi trả lời.", false);
+                    refreshFeed();
+                } catch (Exception ex) {
+                    setStatus(message(ex) + " Có thể thử gửi lại.", true);
+                } finally {
+                    replyButton.setEnabled(true);
+                }
+            }
+        }.execute();
     }
 
     private void copyReference(long id) {
