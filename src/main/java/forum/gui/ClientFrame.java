@@ -11,6 +11,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -23,16 +24,22 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -53,6 +60,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import javax.swing.border.EmptyBorder;
 import org.glassfish.tyrus.client.ClientManager;
@@ -65,13 +73,24 @@ public class ClientFrame extends JFrame {
     private JPanel rootPanel;
     //GEN-END:variables
     private JPanel contentPanel, leftSidebar, rightSidebar, feedPanel, centerColumn;
+    private JPanel pageStack, composePage;
+    private CardLayout pageLayout;
     private JScrollPane feedScroll;
     private JTextArea composer;
-    private JLabel status, attachmentStatus;
+    private JLabel status, composeStatus, composeAttachmentStatus;
+    private JButton publishButton, attachPhotoButton;
     private String imageBase64, imageName;
     private Session ws;
     private final Gson gson = new Gson();
     private final List<Preview> imagePreviews = new ArrayList<>();
+    private final Map<String, String> replyRequestIds = new LinkedHashMap<>();
+    private Timer resizeTimer;
+    private Timer feedRefreshTimer;
+    private SwingWorker<List<Map<String, Object>>, Void> feedWorker;
+    private boolean refreshPending;
+    private SwingWorker<List<ScaledPreview>, Void> previewWorker;
+    private int previewGeneration;
+    private boolean leftVisible, rightVisible;
 
     public ClientFrame(String host, int port, String token, String username) {
         this.host = host;
@@ -81,9 +100,6 @@ public class ClientFrame extends JFrame {
         this.guest = token == null;
         initComponents();
         setLocationRelativeTo(null);
-        addComponentListener(new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent e) { fitPreviews(); }
-        });
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent e) { closeEvents(); }
         });
@@ -95,13 +111,16 @@ public class ClientFrame extends JFrame {
     private void initComponents() {
         setTitle("Realtime Forum | Bảng tin");
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-        setMinimumSize(new Dimension(620, 640));
+        setMinimumSize(new Dimension(420, 480));
         setSize(1380, 900);
 
         rootPanel = new JPanel(new BorderLayout());
         rootPanel.setBackground(ForumTheme.CANVAS);
         rootPanel.add(buildTopBar(), BorderLayout.NORTH);
 
+        pageLayout = new CardLayout();
+        pageStack = new JPanel(pageLayout);
+        pageStack.setBackground(ForumTheme.CANVAS);
         contentPanel = new JPanel(new BorderLayout(18, 0));
         contentPanel.setBackground(ForumTheme.CANVAS);
         contentPanel.setBorder(new EmptyBorder(22, 24, 22, 24));
@@ -109,11 +128,21 @@ public class ClientFrame extends JFrame {
         rightSidebar = buildRightSidebar();
         centerColumn = buildCenterColumn();
         contentPanel.add(centerColumn, BorderLayout.CENTER);
-        rootPanel.add(contentPanel, BorderLayout.CENTER);
+        pageStack.add(contentPanel, "feed");
+        composePage = buildComposePage();
+        pageStack.add(composePage, "compose");
+        rootPanel.add(pageStack, BorderLayout.CENTER);
         setContentPane(rootPanel);
 
+        resizeTimer = new Timer(140, e -> {
+            applyResponsiveColumns();
+            schedulePreviewFit();
+        });
+        resizeTimer.setRepeats(false);
+        feedRefreshTimer = new Timer(180, e -> refreshFeedNow());
+        feedRefreshTimer.setRepeats(false);
         addComponentListener(new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent e) { applyResponsiveColumns(); }
+            @Override public void componentResized(ComponentEvent e) { resizeTimer.restart(); }
         });
         applyResponsiveColumns();
     }
@@ -175,8 +204,8 @@ public class ClientFrame extends JFrame {
         JButton compose = ForumTheme.softButton("Soạn bài");
         compose.setAlignmentX(Component.LEFT_ALIGNMENT);
         compose.setEnabled(!guest);
-        compose.setToolTipText(guest ? "Đăng nhập để đăng bài" : "Chuyển tới khung soạn bài");
-        compose.addActionListener(e -> composer.requestFocusInWindow());
+        compose.setToolTipText(guest ? "Đăng nhập để đăng bài" : "Mở trang soạn bài");
+        compose.addActionListener(e -> showComposePage());
         nav.add(compose);
         nav.add(Box.createVerticalStrut(14));
         nav.add(new javax.swing.JSeparator());
@@ -287,7 +316,17 @@ public class ClientFrame extends JFrame {
         titleRow.add(refresh, BorderLayout.EAST);
         top.add(titleRow);
         top.add(Box.createVerticalStrut(16));
-        if (!guest) top.add(buildComposer());
+        if (!guest) {
+            JPanel composePrompt = ForumTheme.card();
+            composePrompt.setLayout(new BorderLayout(12, 0));
+            composePrompt.add(ForumTheme.avatar(username, 40), BorderLayout.WEST);
+            JButton openComposer = ForumTheme.softButton("Bạn đang nghĩ gì?  ·  Mở trang soạn bài");
+            openComposer.setHorizontalAlignment(SwingConstants.LEFT);
+            openComposer.getAccessibleContext().setAccessibleName("Mở trang soạn bài");
+            openComposer.addActionListener(e -> showComposePage());
+            composePrompt.add(openComposer, BorderLayout.CENTER);
+            top.add(composePrompt);
+        }
         else {
             JPanel guestNote = ForumTheme.card();
             guestNote.setLayout(new BorderLayout(10, 0));
@@ -316,12 +355,29 @@ public class ClientFrame extends JFrame {
         return center;
     }
 
-    private JPanel buildComposer() {
+    private JPanel buildComposePage() {
+        JPanel page = new JPanel(new BorderLayout(0, 14));
+        page.setBackground(ForumTheme.CANVAS);
+        page.setBorder(new EmptyBorder(18, 24, 22, 24));
+
+        JPanel heading = new JPanel(new BorderLayout(12, 0));
+        heading.setOpaque(false);
+        JButton back = ForumTheme.softButton("←  Quay lại bảng tin");
+        back.addActionListener(e -> showFeedPage());
+        heading.add(back, BorderLayout.WEST);
+        JPanel title = new JPanel();
+        title.setOpaque(false);
+        title.setLayout(new BoxLayout(title, BoxLayout.Y_AXIS));
+        title.add(ForumTheme.heading("Soạn bài viết", 24f));
+        title.add(Box.createVerticalStrut(4));
+        title.add(ForumTheme.muted("Chia sẻ nội dung với cộng đồng Realtime Forum."));
+        heading.add(title, BorderLayout.CENTER);
+        page.add(heading, BorderLayout.NORTH);
+
         JPanel card = ForumTheme.card();
-        card.setLayout(new BorderLayout(12, 8));
-        JPanel entry = new JPanel(new BorderLayout(10, 0));
-        entry.setOpaque(false);
-        entry.add(ForumTheme.avatar(username, 40), BorderLayout.WEST);
+        card.setLayout(new BorderLayout(12, 14));
+        JPanel editor = new JPanel(new BorderLayout(12, 10));
+        editor.setOpaque(false);
         composer = new JTextArea(3, 32);
         composer.setLineWrap(true);
         composer.setWrapStyleWord(true);
@@ -333,35 +389,66 @@ public class ClientFrame extends JFrame {
         composer.getAccessibleContext().setAccessibleName("Nội dung bài viết");
         JScrollPane inputScroll = new JScrollPane(composer);
         inputScroll.setBorder(BorderFactory.createLineBorder(ForumTheme.LINE));
-        inputScroll.setPreferredSize(new Dimension(450, 76));
-        entry.add(inputScroll, BorderLayout.CENTER);
-        card.add(ForumTheme.heading("Bạn đang nghĩ gì?", 14f), BorderLayout.NORTH);
-        card.add(entry, BorderLayout.CENTER);
+        inputScroll.setMinimumSize(new Dimension(0, 150));
+        inputScroll.setPreferredSize(new Dimension(680, 260));
+        editor.add(ForumTheme.avatar(username, 42), BorderLayout.WEST);
+        editor.add(inputScroll, BorderLayout.CENTER);
+        card.add(editor, BorderLayout.CENTER);
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel actions = new JPanel(new BorderLayout(8, 0));
         actions.setOpaque(false);
-        JButton photo = ForumTheme.softButton("Đính kèm ảnh");
-        JButton post = ForumTheme.primaryButton("Đăng bài");
-        attachmentStatus = ForumTheme.muted(" ");
-        actions.add(photo);
-        actions.add(attachmentStatus);
-        actions.add(Box.createHorizontalGlue());
-        actions.add(post);
+        JPanel attachment = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        attachment.setOpaque(false);
+        attachPhotoButton = ForumTheme.softButton("Đính kèm ảnh");
+        composeAttachmentStatus = ForumTheme.muted("Chưa chọn ảnh");
+        attachment.add(attachPhotoButton);
+        attachment.add(composeAttachmentStatus);
+        actions.add(attachment, BorderLayout.WEST);
+        publishButton = ForumTheme.primaryButton("Đăng bài");
+        actions.add(publishButton, BorderLayout.EAST);
         card.add(actions, BorderLayout.SOUTH);
-        photo.addActionListener(e -> chooseImage());
-        post.addActionListener(e -> createPost());
-        return card;
+        page.add(card, BorderLayout.CENTER);
+        composeStatus = ForumTheme.muted("Bài viết sẽ hiển thị trong bảng tin sau khi đăng.");
+        composeStatus.setBorder(new EmptyBorder(0, 4, 0, 4));
+        page.add(composeStatus, BorderLayout.SOUTH);
+        attachPhotoButton.addActionListener(e -> chooseImage());
+        publishButton.addActionListener(e -> createPost());
+        return page;
     }
 
     private void applyResponsiveColumns() {
         if (contentPanel == null || centerColumn == null) return;
         int width = getWidth();
-        contentPanel.remove(leftSidebar);
-        contentPanel.remove(rightSidebar);
-        if (width >= 820) contentPanel.add(leftSidebar, BorderLayout.WEST);
-        if (width >= 1180) contentPanel.add(rightSidebar, BorderLayout.EAST);
-        contentPanel.revalidate();
-        contentPanel.repaint();
+        boolean showLeft = width >= 900;
+        boolean showRight = width >= 1260;
+        boolean changed = showLeft != leftVisible || showRight != rightVisible;
+        if (changed) {
+            leftVisible = showLeft;
+            rightVisible = showRight;
+            contentPanel.remove(leftSidebar);
+            contentPanel.remove(rightSidebar);
+            if (leftVisible) contentPanel.add(leftSidebar, BorderLayout.WEST);
+            if (rightVisible) contentPanel.add(rightSidebar, BorderLayout.EAST);
+        }
+        int horizontal = width < 600 ? 8 : width < 900 ? 14 : 24;
+        int vertical = width < 600 ? 10 : 22;
+        contentPanel.setBorder(new EmptyBorder(vertical, horizontal, vertical, horizontal));
+        composePage.setBorder(new EmptyBorder(vertical, horizontal, vertical, horizontal));
+        if (changed) {
+            contentPanel.revalidate();
+            contentPanel.repaint();
+        }
+    }
+
+    private void showComposePage() {
+        if (guest) { openLogin(); return; }
+        pageLayout.show(pageStack, "compose");
+        SwingUtilities.invokeLater(() -> composer.requestFocusInWindow());
+    }
+
+    private void showFeedPage() {
+        pageLayout.show(pageStack, "feed");
+        feedScroll.getVerticalScrollBar().setValue(0);
     }
 
     private Response call(String command, Map<String, Object> data) throws Exception {
@@ -382,9 +469,9 @@ public class ClientFrame extends JFrame {
             if (image == null) throw new IllegalArgumentException("Chỉ nhận ảnh JPEG, PNG hoặc GIF hợp lệ.");
             imageBase64 = Base64.getEncoder().encodeToString(bytes);
             imageName = file.getName();
-            attachmentStatus.setText("Đã chọn: " + imageName);
+            composeAttachmentStatus.setText("Đã chọn: " + imageName);
         } catch (Exception ex) {
-            attachmentStatus.setText(ex.getMessage() == null ? "Không đọc được ảnh." : ex.getMessage());
+            composeAttachmentStatus.setText(ex.getMessage() == null ? "Không đọc được ảnh." : ex.getMessage());
         }
     }
 
@@ -403,20 +490,27 @@ public class ClientFrame extends JFrame {
             setStatus("Nhập nội dung hoặc chọn ảnh trước.", true);
             return;
         }
+        Map<String, Object> postData = content();
+
         composer.setEnabled(false);
+        attachPhotoButton.setEnabled(false);
+        publishButton.setEnabled(false);
         setStatus("Đang đăng bài...", false);
         new SwingWorker<Response, Void>() {
-            @Override protected Response doInBackground() throws Exception { return call("POST", content()); }
+            @Override protected Response doInBackground() throws Exception { return call("POST", postData); }
             @Override protected void done() {
                 composer.setEnabled(true);
+                attachPhotoButton.setEnabled(true);
+                publishButton.setEnabled(true);
                 try {
                     Response response = get();
                     if (!response.ok) throw new IllegalArgumentException(response.message);
                     composer.setText("");
                     imageBase64 = null;
                     imageName = null;
-                    attachmentStatus.setText(" ");
+                    composeAttachmentStatus.setText("Chưa chọn ảnh");
                     setStatus("Bài viết đã được đăng.", false);
+                    showFeedPage();
                     refreshFeed();
                 } catch (Exception ex) { setStatus(message(ex), true); }
             }
@@ -424,8 +518,18 @@ public class ClientFrame extends JFrame {
     }
 
     private void refreshFeed() {
+        if (feedRefreshTimer == null) refreshFeedNow();
+        else feedRefreshTimer.restart();
+    }
+
+    private void refreshFeedNow() {
+        if (feedWorker != null && !feedWorker.isDone()) {
+            refreshPending = true;
+            return;
+        }
+        int previousScroll = feedScroll.getVerticalScrollBar().getValue();
         setStatus("Đang tải bảng tin...", false);
-        new SwingWorker<List<Map<String, Object>>, Void>() {
+        feedWorker = new SwingWorker<List<Map<String, Object>>, Void>() {
             @Override protected List<Map<String, Object>> doInBackground() throws Exception {
                 Response response = call("LIST", Map.of());
                 if (!response.ok) throw new IllegalArgumentException(response.message);
@@ -442,17 +546,26 @@ public class ClientFrame extends JFrame {
             @Override protected void done() {
                 try {
                     List<Map<String, Object>> posts = get();
-                    render(posts);
+                    render(posts, previousScroll);
                     setStatus(posts.isEmpty() ? "Chưa có bài viết nào." : "Đã cập nhật bảng tin.", false);
                 } catch (Exception ex) {
                     setStatus(message(ex), true);
                     if (feedPanel.getComponentCount() == 0) showEmpty("Không tải được bảng tin. Kiểm tra server rồi chọn Làm mới.");
+                } finally {
+                    feedWorker = null;
+                    if (refreshPending) {
+                        refreshPending = false;
+                        refreshFeed();
+                    }
                 }
             }
-        }.execute();
+        };
+        feedWorker.execute();
     }
 
-    private void render(List<Map<String, Object>> posts) {
+    private void render(List<Map<String, Object>> posts, int previousScroll) {
+        previewGeneration++;
+        if (previewWorker != null) previewWorker.cancel(true);
         feedPanel.removeAll();
         imagePreviews.clear();
         if (posts.isEmpty()) showEmpty("Chưa có bài viết nào. Hãy bắt đầu cuộc trò chuyện đầu tiên.");
@@ -464,6 +577,10 @@ public class ClientFrame extends JFrame {
         }
         feedPanel.revalidate();
         feedPanel.repaint();
+        SwingUtilities.invokeLater(() -> {
+            int max = feedScroll.getVerticalScrollBar().getMaximum() - feedScroll.getVerticalScrollBar().getVisibleAmount();
+            feedScroll.getVerticalScrollBar().setValue(Math.min(previousScroll, Math.max(0, max)));
+        });
     }
 
     private void showEmpty(String text) {
@@ -598,48 +715,113 @@ public class ClientFrame extends JFrame {
             JLabel empty = ForumTheme.muted("Chưa có bình luận.");
             empty.setBorder(new EmptyBorder(3, 2, 3, 2));
             list.add(empty);
+            return list;
         }
+
+        Map<Long, Map<String, Object>> commentsById = new LinkedHashMap<>();
         for (Object item : rows) {
             Map<String, Object> commentData = (Map<String, Object>) item;
-            long commentId = ((Number) commentData.get("id")).longValue();
-            boolean reply = commentData.get("parentId") != null;
-            JPanel row = new JPanel(new BorderLayout(8, 3));
-            row.setOpaque(false);
-            row.setBorder(new EmptyBorder(5, reply ? 22 : 2, 5, 2));
-            row.add(ForumTheme.avatar(String.valueOf(commentData.get("author")), 30), BorderLayout.WEST);
-            JTextArea text = new JTextArea(String.valueOf(commentData.get("body")));
-            text.setLineWrap(true);
-            text.setWrapStyleWord(true);
-            text.setEditable(false);
-            text.setFocusable(true);
-            text.setOpaque(true);
-            text.setBackground(Color.WHITE);
-            text.setForeground(ForumTheme.INK);
-            text.setBorder(new EmptyBorder(7, 9, 7, 9));
-            text.setFont(text.getFont().deriveFont(13f));
-            JPanel bubble = new JPanel(new BorderLayout(0, 3));
-            bubble.setOpaque(false);
-            bubble.add(ForumTheme.heading(String.valueOf(commentData.get("author")), 12f), BorderLayout.NORTH);
-            bubble.add(text, BorderLayout.CENTER);
-            bubble.add(ForumTheme.muted(String.valueOf(commentData.get("created"))), BorderLayout.SOUTH);
-            row.add(bubble, BorderLayout.CENTER);
-            if (!guest) {
-                JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-                controls.setOpaque(false);
-                JButton replyButton = ForumTheme.softButton("Trả lời");
-                replyButton.addActionListener(e -> promptReply(postId, commentId));
-                controls.add(replyButton);
-                String commentAuthor = String.valueOf(commentData.get("author"));
-                if (username.equals(commentAuthor)) {
-                    JButton deleteButton = ForumTheme.softButton("Xóa");
-                    deleteButton.addActionListener(e -> confirmDeleteComment(commentId));
-                    controls.add(deleteButton);
-                }
-                row.add(controls, BorderLayout.EAST);
+            commentsById.put(((Number) commentData.get("id")).longValue(), commentData);
+        }
+
+        Map<Long, List<Map<String, Object>>> repliesByParent = new HashMap<>();
+        List<CommentNode> topLevel = new ArrayList<>();
+        for (Object item : rows) {
+            Map<String, Object> commentData = (Map<String, Object>) item;
+            Object parentValue = commentData.get("parentId");
+            if (parentValue == null) {
+                topLevel.add(new CommentNode(commentData, 0, false));
+                continue;
             }
-            list.add(row);
+            long parentId = ((Number) parentValue).longValue();
+            if (commentsById.containsKey(parentId)) {
+                repliesByParent.computeIfAbsent(parentId, ignored -> new ArrayList<>()).add(commentData);
+            } else {
+                // Keep replies visible when their parent comment was soft-deleted.
+                topLevel.add(new CommentNode(commentData, 0, true));
+            }
+        }
+
+        Deque<CommentNode> pending = new ArrayDeque<>();
+        for (int i = topLevel.size() - 1; i >= 0; i--) pending.push(topLevel.get(i));
+        while (!pending.isEmpty()) {
+            CommentNode node = pending.pop();
+            Map<String, Object> commentData = node.data();
+            long commentId = ((Number) commentData.get("id")).longValue();
+            Object parentValue = commentData.get("parentId");
+            Map<String, Object> parent = parentValue == null ? null
+                    : commentsById.get(((Number) parentValue).longValue());
+            list.add(buildCommentRow(commentData, parent, node.depth(), node.orphan(), postId));
+
+            List<Map<String, Object>> children = repliesByParent.getOrDefault(commentId, List.of());
+            for (int i = children.size() - 1; i >= 0; i--) {
+                pending.push(new CommentNode(children.get(i), node.depth() + 1, false));
+            }
         }
         return list;
+    }
+
+    private JPanel buildCommentRow(Map<String, Object> commentData, Map<String, Object> parent,
+                                   int depth, boolean orphan, long postId) {
+        long commentId = ((Number) commentData.get("id")).longValue();
+        String author = String.valueOf(commentData.get("author"));
+        JPanel row = new JPanel(new BorderLayout(8, 3));
+        row.setOpaque(false);
+        row.setBorder(new EmptyBorder(5, Math.min(92, 2 + depth * 22), 5, 2));
+        row.add(ForumTheme.avatar(author, 30), BorderLayout.WEST);
+
+        JTextArea text = new JTextArea(String.valueOf(commentData.get("body")));
+        text.setLineWrap(true);
+        text.setWrapStyleWord(true);
+        text.setEditable(false);
+        text.setFocusable(true);
+        text.setOpaque(true);
+        text.setBackground(Color.WHITE);
+        text.setForeground(ForumTheme.INK);
+        text.setBorder(new EmptyBorder(7, 9, 7, 9));
+        text.setFont(text.getFont().deriveFont(13f));
+
+        JPanel bubbleHeader = new JPanel();
+        bubbleHeader.setOpaque(false);
+        bubbleHeader.setLayout(new BoxLayout(bubbleHeader, BoxLayout.Y_AXIS));
+        bubbleHeader.add(ForumTheme.heading(author, 12f));
+        if (parent != null || orphan) {
+            String context;
+            if (parent == null) {
+                context = "↳ Đang trả lời bình luận đã bị xóa";
+            } else {
+                String parentBody = String.valueOf(parent.get("body")).replaceAll("\\s+", " ").trim();
+                String excerpt = parentBody.length() > 72 ? parentBody.substring(0, 69) + "…" : parentBody;
+                context = "↳ Đang trả lời " + parent.get("author") + ": " + excerpt;
+            }
+            JLabel replyContext = ForumTheme.muted(context);
+            replyContext.setFont(replyContext.getFont().deriveFont(Font.ITALIC, 11f));
+            replyContext.setToolTipText(parent == null ? context
+                    : "Đang trả lời " + parent.get("author") + ": " + parent.get("body"));
+            bubbleHeader.add(replyContext);
+        }
+
+        JPanel bubble = new JPanel(new BorderLayout(0, 3));
+        bubble.setOpaque(false);
+        bubble.add(bubbleHeader, BorderLayout.NORTH);
+        bubble.add(text, BorderLayout.CENTER);
+        bubble.add(ForumTheme.muted(String.valueOf(commentData.get("created"))), BorderLayout.SOUTH);
+        row.add(bubble, BorderLayout.CENTER);
+
+        if (!guest) {
+            JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+            controls.setOpaque(false);
+            JButton replyButton = ForumTheme.softButton("Trả lời");
+            replyButton.addActionListener(e -> promptReply(postId, commentData, replyButton));
+            controls.add(replyButton);
+            if (username.equals(author)) {
+                JButton deleteButton = ForumTheme.softButton("Xóa");
+                deleteButton.addActionListener(e -> confirmDeleteComment(commentId));
+                controls.add(deleteButton);
+            }
+            row.add(controls, BorderLayout.EAST);
+        }
+        return row;
     }
 
     private JPanel buildCommentComposer(long postId, Long parentId) {
@@ -651,20 +833,54 @@ public class ClientFrame extends JFrame {
         field.setToolTipText("Viết bình luận...");
         field.getAccessibleContext().setAccessibleName("Viết bình luận");
         JButton send = ForumTheme.primaryButton("Gửi");
+        JLabel feedback = ForumTheme.muted(" ");
+        feedback.getAccessibleContext().setAccessibleName("Trạng thái gửi bình luận");
+        final String[] pendingBody = {null};
+        final String[] requestId = {null};
         Runnable submit = () -> {
             String text = field.getText().trim();
-            if (text.isEmpty()) return;
+            if (text.isEmpty() || !send.isEnabled()) return;
+            if (!text.equals(pendingBody[0])) {
+                pendingBody[0] = text;
+                requestId[0] = UUID.randomUUID().toString();
+            }
             Map<String, Object> data = new HashMap<>();
             data.put("postId", postId);
             data.put("body", text);
+            data.put("requestId", requestId[0]);
             if (parentId != null) data.put("parentId", parentId);
-            runAction("COMMENT", data, () -> { field.setText(""); send.setEnabled(true); refreshFeed(); });
+            send.setEnabled(false);
+            field.setEnabled(false);
+            feedback.setText("Đang gửi bình luận…");
+            new SwingWorker<Response, Void>() {
+                @Override protected Response doInBackground() throws Exception { return call("COMMENT", data); }
+                @Override protected void done() {
+                    try {
+                        Response response = get();
+                        if (!response.ok) throw new IllegalArgumentException(response.message);
+                        field.setText("");
+                        pendingBody[0] = null;
+                        requestId[0] = null;
+                        feedback.setText("Đã gửi bình luận.");
+                        setStatus("Đã cập nhật.", false);
+                        refreshFeed();
+                    } catch (Exception ex) {
+                        String error = message(ex);
+                        feedback.setText(error);
+                        setStatus(error, true);
+                    } finally {
+                        field.setEnabled(true);
+                        send.setEnabled(true);
+                    }
+                }
+            }.execute();
         };
         send.addActionListener(e -> submit.run());
         field.addActionListener(e -> submit.run());
         composerPanel.add(ForumTheme.avatar(username, 32), BorderLayout.WEST);
         composerPanel.add(field, BorderLayout.CENTER);
         composerPanel.add(send, BorderLayout.EAST);
+        composerPanel.add(feedback, BorderLayout.SOUTH);
         return composerPanel;
     }
 
@@ -703,7 +919,7 @@ public class ClientFrame extends JFrame {
                     if (image == null) throw new IllegalArgumentException("Tệp không phải ảnh đọc được.");
                     Preview preview = new Preview(id, target, image);
                     imagePreviews.add(preview);
-                    fitPreview(preview);
+                    schedulePreviewFit();
                 } catch (Exception ex) {
                     Container parent = target.getParent();
                     if (parent != null) {
@@ -717,26 +933,54 @@ public class ClientFrame extends JFrame {
         }.execute();
     }
 
-    private void fitPreviews() {
-        for (Preview preview : imagePreviews) fitPreview(preview);
-    }
-
-    private void fitPreview(Preview preview) {
-        int imageWidth = preview.image.getWidth();
-        int imageHeight = preview.image.getHeight();
-        int cardWidth = preview.button.getParent() == null ? centerColumn.getWidth() : preview.button.getParent().getWidth();
-        int available = Math.max(240, Math.min(760, cardWidth - 36));
-        double scale = Math.min(1.0, Math.min((double) available / imageWidth, 560.0 / imageHeight));
-        int width = Math.max(1, (int) (imageWidth * scale));
-        int height = Math.max(1, (int) (imageHeight * scale));
-        preview.button.setText("");
-        preview.button.setIcon(new ImageIcon(preview.image.getScaledInstance(width, height, java.awt.Image.SCALE_SMOOTH)));
-        preview.button.setPreferredSize(new Dimension(width, height));
-        preview.button.setMaximumSize(new Dimension(760, 560));
-        preview.button.setBackground(ForumTheme.CANVAS);
-        preview.button.setOpaque(true);
-        preview.button.revalidate();
-        preview.button.repaint();
+    private void schedulePreviewFit() {
+        if (imagePreviews.isEmpty() || centerColumn == null) return;
+        int generation = ++previewGeneration;
+        if (previewWorker != null) previewWorker.cancel(true);
+        List<PreviewSpec> specs = new ArrayList<>();
+        for (Preview preview : imagePreviews) {
+            int cardWidth = preview.button.getParent() == null ? centerColumn.getWidth() : preview.button.getParent().getWidth();
+            int available = Math.max(240, Math.min(760, cardWidth - 36));
+            specs.add(new PreviewSpec(preview, available));
+        }
+        previewWorker = new SwingWorker<>() {
+            @Override protected List<ScaledPreview> doInBackground() {
+                List<ScaledPreview> scaled = new ArrayList<>();
+                for (PreviewSpec spec : specs) {
+                    if (isCancelled()) break;
+                    BufferedImage source = spec.preview().image;
+                    double scale = Math.min(1.0, Math.min((double) spec.maxWidth() / source.getWidth(), 560.0 / source.getHeight()));
+                    int width = Math.max(1, (int) (source.getWidth() * scale));
+                    int height = Math.max(1, (int) (source.getHeight() * scale));
+                    BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D graphics = image.createGraphics();
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                    graphics.drawImage(source, 0, 0, width, height, null);
+                    graphics.dispose();
+                    scaled.add(new ScaledPreview(spec.preview(), image, width, height));
+                }
+                return scaled;
+            }
+            @Override protected void done() {
+                if (isCancelled() || generation != previewGeneration) return;
+                try {
+                    for (ScaledPreview result : get()) {
+                        JButton button = result.preview().button;
+                        if (button.getParent() == null) continue;
+                        button.setText("");
+                        button.setIcon(new ImageIcon(result.image()));
+                        button.setPreferredSize(new Dimension(result.width(), result.height()));
+                        button.setMaximumSize(new Dimension(760, 560));
+                        button.setBackground(ForumTheme.CANVAS);
+                        button.setOpaque(true);
+                    }
+                    feedPanel.revalidate();
+                    feedPanel.repaint();
+                } catch (Exception ex) { setStatus("Không thể điều chỉnh kích thước ảnh xem trước.", true); }
+            }
+        };
+        previewWorker.execute();
     }
 
     private void showAttachment(long id) {
@@ -765,10 +1009,37 @@ public class ClientFrame extends JFrame {
                 == JOptionPane.YES_OPTION) runAction("DELETE_COMMENT", Map.of("id", id), this::refreshFeed);
     }
 
-    private void promptReply(long postId, long commentId) {
-        String reply = JOptionPane.showInputDialog(this, "Nội dung trả lời");
+    private void promptReply(long postId, Map<String, Object> parent, JButton replyButton) {
+        long commentId = ((Number) parent.get("id")).longValue();
+        String parentBody = String.valueOf(parent.get("body")).replaceAll("\\s+", " ").trim();
+        String excerpt = parentBody.length() > 100 ? parentBody.substring(0, 97) + "…" : parentBody;
+        String reply = JOptionPane.showInputDialog(this,
+                "Đang trả lời " + parent.get("author") + ":\n“" + excerpt + "”\n\nNội dung trả lời");
         if (reply == null || reply.isBlank()) return;
-        runAction("COMMENT", Map.of("postId", postId, "parentId", commentId, "body", reply.trim()), this::refreshFeed);
+        String body = reply.trim();
+        String key = postId + ":" + commentId + ":" + body;
+        String requestId = replyRequestIds.computeIfAbsent(key, ignored -> UUID.randomUUID().toString());
+        while (replyRequestIds.size() > 256) replyRequestIds.remove(replyRequestIds.keySet().iterator().next());
+        Map<String, Object> data = Map.of("postId", postId, "parentId", commentId,
+                "body", body, "requestId", requestId);
+        replyButton.setEnabled(false);
+        setStatus("Đang gửi trả lời…", false);
+        new SwingWorker<Response, Void>() {
+            @Override protected Response doInBackground() throws Exception { return call("COMMENT", data); }
+            @Override protected void done() {
+                try {
+                    Response response = get();
+                    if (!response.ok) throw new IllegalArgumentException(response.message);
+                    replyRequestIds.remove(key);
+                    setStatus("Đã gửi trả lời.", false);
+                    refreshFeed();
+                } catch (Exception ex) {
+                    setStatus(message(ex) + " Có thể thử gửi lại.", true);
+                } finally {
+                    replyButton.setEnabled(true);
+                }
+            }
+        }.execute();
     }
 
     private void copyReference(long id) {
@@ -823,9 +1094,11 @@ public class ClientFrame extends JFrame {
     }
 
     private void setStatus(String text, boolean error) {
-        if (status == null) return;
-        status.setText(text == null || text.isBlank() ? " " : text);
-        status.setForeground(error ? new Color(176, 51, 59) : ForumTheme.MUTED);
+        JLabel target = pageStack != null && pageStack.getComponentCount() > 1
+                && composePage != null && composePage.isShowing() ? composeStatus : status;
+        if (target == null) return;
+        target.setText(text == null || text.isBlank() ? " " : text);
+        target.setForeground(error ? new Color(176, 51, 59) : ForumTheme.MUTED);
     }
 
     private String message(Exception error) {
@@ -843,6 +1116,11 @@ public class ClientFrame extends JFrame {
         Preview(long id, JButton button, BufferedImage image) { this.id = id; this.button = button; this.image = image; }
     }
 
+    private record PreviewSpec(Preview preview, int maxWidth) { }
+    private record ScaledPreview(Preview preview, BufferedImage image, int width, int height) { }
+
+    private record CommentNode(Map<String, Object> data, int depth, boolean orphan) { }
+
     private static final class ClientEndpoint extends Endpoint {
         private final ClientFrame ui;
         ClientEndpoint(ClientFrame ui) { this.ui = ui; }
@@ -851,3 +1129,4 @@ public class ClientFrame extends JFrame {
         }
     }
 }
+

@@ -1,7 +1,9 @@
+forum\gui\ClientFrame$ScaledPreview.class
 forum\gui\ClientFrame$7.class
 forum\server\ForumServer$Events.class
 forum\gui\Launcher.class
 forum\network\TcpClient.class
+forum\gui\ClientFrame$CommentNode.class
 forum\gui\ClientFrame$4.class
 forum\gui\ClientFrame$Preview.class
 forum\gui\AdminFrame$1.class
@@ -15,11 +17,13 @@ forum\gui\ServerFrame.class
 forum\gui\ForumTheme.class
 forum\server\ForumServer.class
 forum\database\Database.class
+forum\gui\ClientFrame$PreviewSpec.class
 forum\gui\ClientFrame$1.class
 forum\model\Response.class
 forum\gui\AdminFrame$2.class
 forum\gui\ClientFrame$5.class
 forum\gui\RegisterFrame.class
+forum\gui\ServerLauncher.class
 forum\gui\LoginFrame.class
 forum\gui\ClientFrame$ClientEndpoint.class
 forum\gui\ClientFrame.class
