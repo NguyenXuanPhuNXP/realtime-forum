@@ -47,12 +47,23 @@ Chạy `src/main/resources/schema.sql` bằng MySQL 8+. Các bảng độc lập
 
    Trước khi chia sẻ môi trường, dùng mật khẩu riêng mạnh.
 5. Cấu hình biến môi trường server: `FORUM_DB_URL=jdbc:mysql://localhost:3306/realtime_forum?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC`, `FORUM_DB_USER`, `FORUM_DB_PASSWORD`; tùy chọn `FORUM_UPLOAD_DIR` (mặc định `uploads`).
-6. Chạy project bằng **Run Project (F6)**. Không tham số, `Launcher` mở cửa sổ server (TCP 5050, WebSocket 5051) cùng trang đăng nhập. Để chạy riêng, đặt tham số chương trình `client` (chỉ client) hoặc `server` (chỉ server) trong cấu hình Run của NetBeans. Trên cùng máy, chạy default một lần cho server, sau đó tạo một cấu hình Run thứ hai với tham số `client`.
+6. Chạy project bằng **Run Project (F6)**. Nếu không truyền tham số, `Launcher` hiện hộp chọn **Khởi chạy Server**, **Mở đăng nhập Client** hoặc **Hủy**; server và form đăng nhập không tự mở chung.
+   - Chọn **Khởi chạy Server** trên máy chủ. Màn hình Server khởi động TCP 5050 và WebSocket 5051.
+   - Chọn **Mở đăng nhập Client** trên máy người dùng. Chỉ hiện form đăng nhập; người dùng nhập IP LAN của máy chủ và cổng TCP 5050.
+   - Có thể cấu hình chạy thẳng trong NetBeans bằng tham số chương trình `server` hoặc `client`. `server` chỉ mở ServerFrame; `client` chỉ mở LoginFrame. Khi muốn nhiều client, chạy thêm các cấu hình `client` riêng.
 7. Trang đăng nhập mặc định dùng `127.0.0.1`, TCP 5050. Từ đây mở trang đăng ký riêng; người đăng ký luôn nhận vai trò USER. Quản trị viên được cấp role bằng thao tác quản trị DB có chủ đích, không có lựa chọn admin ở biểu mẫu. Đăng nhập USER mở bảng tin; đăng nhập ADMIN mở Trung tâm quản trị.
 
 ## Demo LAN / Internet
 
-LAN: cho phép inbound TCP 5050 và 5051 trên firewall máy server. Chạy server tại máy chủ; nhập IP LAN máy chủ trong ô Server ở client. Từ máy khác thử `ping`/kết nối TCP, không mở MySQL ra LAN nếu không cần. Chạy nhiều client để quan sát WebSocket push.
+LAN (tách máy server và client):
+
+1. Cài Java 17+ trên các máy. Cài MySQL và cấu hình `FORUM_DB_URL`, `FORUM_DB_USER`, `FORUM_DB_PASSWORD` **chỉ trên máy server**; máy client không cần MySQL.
+2. Mở project trong NetBeans trên máy server, chọn **Run Project (F6) > Khởi chạy Server**. Server bind vào `0.0.0.0`, tức tất cả giao diện mạng của máy chủ; cổng mặc định TCP 5050 và WebSocket 5051.
+3. Xác định IPv4 LAN của máy chủ (Windows: `ipconfig`). Trong Windows Defender Firewall, cho phép kết nối vào TCP 5050 và 5051 trên mạng LAN/private. Không cần mở cổng MySQL cho các máy client.
+4. Mở cùng project trên máy client trong NetBeans, chạy **Run Project (F6) > Mở đăng nhập Client**. Nhập IP LAN máy chủ (ví dụ `192.168.1.20`) và TCP `5050`, sau đó đăng nhập hoặc chọn chế độ khách. Client tự kết nối WebSocket cùng host tại cổng TCP + 1 (`5051`).
+5. Lặp bước 4 trên các máy client khác để demo nhiều client và cập nhật realtime.
+
+Nếu không kết nối được, kiểm tra hai máy cùng LAN, IP chưa đổi, server vẫn đang chạy, và firewall cho phép cả TCP 5050 lẫn 5051. Không dùng `127.0.0.1` trên máy client vì địa chỉ đó trỏ về chính máy client. Không mở MySQL ra LAN nếu không cần.
 
 Internet: đặt server trên máy có IP công cộng hoặc VPS; mở/chuyển tiếp TCP 5050 và 5051, cấu hình DNS/IP công cộng trong client. Không công khai MySQL. Dùng VPN hoặc tunnel bảo mật; trước triển khai thật cần TLS cho cả TCP và WSS, quản lý secrets, giới hạn firewall và kiểm tra tải. Mẫu hiện tại dùng `ws://` và TCP thuần cho mục đích demo, không mã hóa lưu lượng.
 
