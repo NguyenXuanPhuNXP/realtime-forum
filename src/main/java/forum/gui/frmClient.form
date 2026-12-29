@@ -82,44 +82,6 @@
               </Properties>
               <Layout class="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" />
               <SubComponents>
-                <Container class="javax.swing.JPanel" name="leftSidebar">
-                  <Properties>
-                    <Property name="preferredSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
-                      <Dimension value="[120,600]" />
-                    </Property>
-                  </Properties>
-                  <Layout class="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" />
-                  <SubComponents>
-                    <Component class="javax.swing.JLabel" name="leftPreview">
-                      <Properties>
-                        <Property name="text" type="java.lang.String" value="Điều hướng" />
-                        <Property name="horizontalAlignment" type="int" value="0" />
-                      </Properties>
-                      <Constraints>
-                        <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
-                          <BorderConstraints direction="North" />
-                        </Constraint>
-                      </Constraints>
-                    </Component>
-                    <Component class="javax.swing.JTextArea" name="leftMenuPreview">
-                      <Properties>
-                        <Property name="text" type="java.lang.String" value="Bảng tin · Soạn bài · Về diễn đàn" />
-                        <Property name="editable" type="boolean" value="false" />
-                        <Property name="lineWrap" type="boolean" value="true" />
-                      </Properties>
-                      <Constraints>
-                        <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
-                          <BorderConstraints direction="Center" />
-                        </Constraint>
-                      </Constraints>
-                    </Component>
-                  </SubComponents>
-                  <Constraints>
-                    <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
-                      <BorderConstraints direction="West" />
-                    </Constraint>
-                  </Constraints>
-                </Container>
                 <Container class="javax.swing.JPanel" name="centerColumn">
                   <Properties>
                     <Property name="preferredSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
@@ -130,7 +92,7 @@
                   <SubComponents>
                     <Component class="javax.swing.JLabel" name="centerPreview">
                       <Properties>
-                        <Property name="text" type="java.lang.String" value="Bảng tin · Soạn bài · Bài đăng" />
+                        <Property name="text" type="java.lang.String" value="Bảng tin" />
                         <Property name="horizontalAlignment" type="int" value="0" />
                       </Properties>
                       <Constraints>
@@ -166,44 +128,6 @@
                   <Constraints>
                     <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
                       <BorderConstraints direction="Center" />
-                    </Constraint>
-                  </Constraints>
-                </Container>
-                <Container class="javax.swing.JPanel" name="rightSidebar">
-                  <Properties>
-                    <Property name="preferredSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
-                      <Dimension value="[150,600]" />
-                    </Property>
-                  </Properties>
-                  <Layout class="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" />
-                  <SubComponents>
-                    <Component class="javax.swing.JLabel" name="rightPreview">
-                      <Properties>
-                        <Property name="text" type="java.lang.String" value="Cộng đồng" />
-                        <Property name="horizontalAlignment" type="int" value="0" />
-                      </Properties>
-                      <Constraints>
-                        <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
-                          <BorderConstraints direction="North" />
-                        </Constraint>
-                      </Constraints>
-                    </Component>
-                    <Component class="javax.swing.JTextArea" name="rightInfoPreview">
-                      <Properties>
-                        <Property name="text" type="java.lang.String" value="Hoạt động · Chủ đề · Java · Swing · WebSocket" />
-                        <Property name="editable" type="boolean" value="false" />
-                        <Property name="lineWrap" type="boolean" value="true" />
-                      </Properties>
-                      <Constraints>
-                        <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
-                          <BorderConstraints direction="Center" />
-                        </Constraint>
-                      </Constraints>
-                    </Component>
-                  </SubComponents>
-                  <Constraints>
-                    <Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription">
-                      <BorderConstraints direction="East" />
                     </Constraint>
                   </Constraints>
                 </Container>

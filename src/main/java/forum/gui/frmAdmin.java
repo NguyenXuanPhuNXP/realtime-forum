@@ -25,7 +25,9 @@ public class frmAdmin extends JFrame {
 
     public frmAdmin(String host, int port, String token) {
         this.host = host; this.port = port; this.token = token;
-        initComponents(); installRuntimePanels(); setLocationRelativeTo(null); refresh("ADMIN_LIST_USERS");
+        initComponents(); installRuntimePanels(); setLocationRelativeTo(null);
+        setExtendedState(getExtendedState() | MAXIMIZED_BOTH);
+        refresh("ADMIN_LIST_USERS");
     }
 
     //GEN-BEGIN:initComponents

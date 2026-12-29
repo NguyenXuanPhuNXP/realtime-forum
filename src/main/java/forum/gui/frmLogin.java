@@ -1,6 +1,5 @@
 package forum.gui;
 
-import com.google.gson.Gson;
 import forum.model.Response;
 import forum.network.TcpClient;
 import java.awt.*;
@@ -10,7 +9,8 @@ import javax.swing.*;
 public class frmLogin extends JFrame {
     //GEN-BEGIN:variables
     private JPanel rootPanel, cardPreview, previewHeader, previewFields, previewFooter, previewActions;
-    private JLabel previewBrand, previewTitle, previewSubtitle, previewStatus, serverLabelPreview, portLabelPreview, usernameLabelPreview, passwordLabelPreview;
+    private JLabel previewTitle, serverLabelPreview, portLabelPreview, usernameLabelPreview, passwordLabelPreview;
+    private JTextArea previewStatus;
     private JTextField previewHost, previewPort, previewUsername;
     private JPasswordField previewPassword;
     private JButton previewLogin, previewRegister, previewGuest;
@@ -18,10 +18,11 @@ public class frmLogin extends JFrame {
     private JTextField hostField, portField, usernameField;
     private JPasswordField passwordField;
     private JButton loginButton;
-    private JLabel statusLabel;
+    private JTextArea statusLabel;
 
     public frmLogin() {
         initComponents();
+        styleForm();
         setLocationRelativeTo(null);
     }
 
@@ -30,14 +31,10 @@ public class frmLogin extends JFrame {
         setTitle("Realtime Forum | Đăng nhập");
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
         rootPanel = new JPanel(new BorderLayout());
-        cardPreview = new JPanel(new BorderLayout(8, 10));
-        previewHeader = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
-        previewBrand = new JLabel("Realtime Forum");
-        previewTitle = new JLabel("Chào mừng trở lại");
-        previewSubtitle = new JLabel("Đăng nhập để tham gia thảo luận.");
-        previewHeader.add(previewBrand);
+        cardPreview = new JPanel(new BorderLayout(0, 16));
+        previewHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        previewTitle = new JLabel("Đăng nhập");
         previewHeader.add(previewTitle);
-        previewHeader.add(previewSubtitle);
         previewFields = new JPanel(new GridLayout(4, 2, 8, 8));
         previewHost = new JTextField("127.0.0.1");
         previewPort = new JTextField("5050");
@@ -55,17 +52,17 @@ public class frmLogin extends JFrame {
         previewFields.add(previewUsername);
         previewFields.add(passwordLabelPreview);
         previewFields.add(previewPassword);
-        previewActions = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
+        previewActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         previewLogin = new JButton("Đăng nhập");
-        previewRegister = new JButton("Tạo tài khoản mới");
+        previewRegister = new JButton("Đăng ký");
         previewGuest = new JButton("Xem với tư cách khách");
-        previewStatus = new JLabel("Trạng thái đăng nhập");
-        previewActions.add(previewLogin);
+        previewStatus = new JTextArea();
         previewActions.add(previewRegister);
         previewActions.add(previewGuest);
-        previewFooter = new JPanel(new BorderLayout());
-        previewFooter.add(previewActions, BorderLayout.CENTER);
-        previewFooter.add(previewStatus, BorderLayout.SOUTH);
+        previewActions.add(previewLogin);
+        previewFooter = new JPanel(new BorderLayout(0, 10));
+        previewFooter.add(previewStatus, BorderLayout.CENTER);
+        previewFooter.add(previewActions, BorderLayout.SOUTH);
         cardPreview.add(previewHeader, BorderLayout.NORTH);
         cardPreview.add(previewFields, BorderLayout.CENTER);
         cardPreview.add(previewFooter, BorderLayout.SOUTH);
@@ -77,35 +74,126 @@ public class frmLogin extends JFrame {
         loginButton = previewLogin;
         statusLabel = previewStatus;
         setContentPane(rootPanel);
-        setSize(500, 660);
-        setMinimumSize(new Dimension(500, 660));
         loginButton.addActionListener(e -> login());
         previewGuest.addActionListener(e -> openGuest());
-        passwordField.addActionListener(e -> login());
-        previewRegister.addActionListener(e -> { new frmRegister(hostField.getText().trim(), portField.getText().trim(), this).setVisible(true); setVisible(false); });
+        previewRegister.addActionListener(e -> openRegistration());
     }
     //GEN-END:initComponents
 
-    private void openGuest(){try{String host=hostField.getText().trim();int port=Integer.parseInt(portField.getText().trim());if(host.isBlank()||port<1||port>65535)throw new IllegalArgumentException("Địa chỉ server hoặc cổng không hợp lệ.");new frmClient(host,port,null,"Khách").setVisible(true);dispose();}catch(Exception ex){statusLabel.setText(ex.getMessage());}}
+    private void styleForm() {
+        ForumTheme.styleAuthCard(rootPanel, cardPreview, previewTitle, previewStatus);
+        previewHeader.setOpaque(false);
+        previewFields.setOpaque(false);
+        previewFooter.setOpaque(false);
+        previewFooter.add(ForumTheme.feedbackScroll(previewStatus), BorderLayout.CENTER);
+        previewActions.setOpaque(false);
+        previewFields.removeAll();
+        previewFields.setLayout(new GridLayout(3, 1, 0, 12));
+        previewFields.add(ForumTheme.fieldRow(usernameLabelPreview, previewUsername, 24));
+        previewFields.add(ForumTheme.fieldRow(passwordLabelPreview, previewPassword, 24));
+        JPanel endpoint = new JPanel(new BorderLayout(10, 0));
+        endpoint.setOpaque(false);
+        endpoint.add(ForumTheme.fieldRow(serverLabelPreview, previewHost, 18), BorderLayout.CENTER);
+        endpoint.add(ForumTheme.fieldRow(portLabelPreview, previewPort, 6), BorderLayout.EAST);
+        previewFields.add(endpoint);
+
+        ForumTheme.styleSoftButton(previewRegister);
+        ForumTheme.styleSoftButton(previewGuest);
+        ForumTheme.stylePrimaryButton(previewLogin);
+        previewActions.remove(previewLogin);
+        previewActions.setLayout(new GridLayout(1, 2, 8, 0));
+        JPanel buttons = new JPanel(new BorderLayout(0, 8));
+        buttons.setOpaque(false);
+        buttons.add(previewLogin, BorderLayout.NORTH);
+        buttons.add(previewActions, BorderLayout.CENTER);
+        previewFooter.add(buttons, BorderLayout.SOUTH);
+        getRootPane().setDefaultButton(previewLogin);
+        setResizable(false);
+        pack();
+    }
+
+    private String serverHost() {
+        String host = hostField.getText().trim();
+        if (host.isEmpty()) throw new IllegalArgumentException("Hãy nhập địa chỉ máy chủ.");
+        return host;
+    }
+
+    private int serverPort() {
+        try {
+            int port = Integer.parseInt(portField.getText().trim());
+            if (port < 1 || port > 65535) throw new NumberFormatException();
+            return port;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Cổng TCP phải nằm trong khoảng 1–65535.");
+        }
+    }
+
+    private void openGuest() {
+        try {
+            new frmClient(serverHost(), serverPort(), null, "Khách").setVisible(true);
+            dispose();
+        } catch (Exception e) {
+            ForumTheme.feedback(statusLabel, ForumTheme.requestError(e, "Không thể mở bảng tin."), true);
+        }
+    }
+
+    private void openRegistration() {
+        try {
+            new frmRegister(serverHost(), Integer.toString(serverPort()), this).setVisible(true);
+            setVisible(false);
+        } catch (IllegalArgumentException e) {
+            ForumTheme.feedback(statusLabel, e.getMessage(), true);
+        }
+    }
 
     private void login() {
-        String host=hostField.getText().trim(), user=usernameField.getText().trim(), pass=new String(passwordField.getPassword());
-        int port;
-        try { port=Integer.parseInt(portField.getText().trim()); if(port<1||port>65535) throw new NumberFormatException(); }
-        catch(NumberFormatException e){statusLabel.setText("Cổng phải nằm trong khoảng 1–65535.");return;}
-        if(host.isBlank()||user.isBlank()||pass.isBlank()){statusLabel.setText("Hãy nhập địa chỉ server, tên tài khoản và mật khẩu.");return;}
-        setBusy(true,"Đang xác thực...");
-        final int tcpPort=port;
-        new SwingWorker<Response,Void>() {
-            protected Response doInBackground() throws Exception { try(TcpClient client=new TcpClient(host,tcpPort)){return client.call("LOGIN",null,Map.of("username",user,"password",pass));} }
-            protected void done(){try{Response r=get();if(!r.ok)throw new IllegalArgumentException(r.message);Map<?,?> data=(Map<?,?>)r.data;String token=String.valueOf(data.get("token"));boolean admin=((Number)data.get("role")).intValue()==2;dispose();if(admin)new frmAdmin(host,tcpPort,token).setVisible(true);else new frmClient(host,tcpPort,token,user).setVisible(true);}catch(Exception ex){Throwable cause=ex.getCause()==null?ex:ex.getCause();setBusy(false,cause.getMessage()==null?"Không thể đăng nhập.":cause.getMessage());}}
+        if (!loginButton.isEnabled()) return;
+        final String host;
+        final int port;
+        try {
+            host = serverHost();
+            port = serverPort();
+        } catch (IllegalArgumentException e) {
+            ForumTheme.feedback(statusLabel, e.getMessage(), true);
+            return;
+        }
+        String user = usernameField.getText().trim();
+        String password = new String(passwordField.getPassword());
+        if (user.isBlank() || password.isBlank()) {
+            ForumTheme.feedback(statusLabel, "Hãy nhập tên tài khoản và mật khẩu.", true);
+            return;
+        }
+        setBusy(true);
+        ForumTheme.feedback(statusLabel, "Đang đăng nhập…", false);
+        new SwingWorker<Response, Void>() {
+            @Override protected Response doInBackground() throws Exception {
+                try (TcpClient client = new TcpClient(host, port)) {
+                    return client.call("LOGIN", null, Map.of("username", user, "password", password));
+                }
+            }
+
+            @Override protected void done() {
+                try {
+                    Response response = get();
+                    if (!response.ok) throw new IllegalArgumentException(response.message);
+                    Map<?, ?> data = (Map<?, ?>) response.data;
+                    String token = String.valueOf(data.get("token"));
+                    boolean admin = ((Number) data.get("role")).intValue() == 2;
+                    JFrame destination = admin ? new frmAdmin(host, port, token)
+                            : new frmClient(host, port, token, user);
+                    destination.setVisible(true);
+                    dispose();
+                } catch (Exception e) {
+                    ForumTheme.feedback(statusLabel, ForumTheme.requestError(e, "Không thể đăng nhập."), true);
+                    setBusy(false);
+                }
+            }
         }.execute();
     }
-    private void setBusy(boolean busy,String message){loginButton.setEnabled(!busy);statusLabel.setText(message);}
+
+    private void setBusy(boolean busy) {
+        loginButton.setEnabled(!busy);
+        previewGuest.setEnabled(!busy);
+        previewRegister.setEnabled(!busy);
+    }
 }
-
-
-
-
-
-

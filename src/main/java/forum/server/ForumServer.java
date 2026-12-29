@@ -9,7 +9,8 @@ case "POST":{long uid=auth(q.token,false);String body=text(str(d,"body"),4000);s
 case "COMMENT":{long uid=auth(q.token,false);String requestId=d.get("requestId")==null?"":String.valueOf(d.get("requestId")).trim();if(requestId.isEmpty())return createComment(uid,d);if(!requestId.matches("[A-Fa-f0-9-]{36}"))throw new IllegalArgumentException("Mã yêu cầu bình luận không hợp lệ");return commentOnce(uid,requestId,d);}
 case "ATTACHMENTS":return Response.ok(attachmentList(num(d,"postId")));
 case "GET_ATTACHMENT":return Response.ok(loadAttachment(num(d,"id")));
-case "LIKE":{long uid=auth(q.token,false),pid=num(d,"postId");try(Connection c=Database.open()){c.setAutoCommit(false);boolean existed;try(PreparedStatement x=c.prepareStatement("SELECT id FROM post_likes WHERE post_id=? AND user_id=? FOR UPDATE")){x.setLong(1,pid);x.setLong(2,uid);try(ResultSet r=x.executeQuery()){existed=r.next();}}if(existed){try(PreparedStatement x=c.prepareStatement("DELETE FROM post_likes WHERE post_id=? AND user_id=?")){x.setLong(1,pid);x.setLong(2,uid);x.executeUpdate();}}else{try(PreparedStatement x=c.prepareStatement("INSERT INTO post_likes(post_id,user_id) VALUES(?,?)")){x.setLong(1,pid);x.setLong(2,uid);x.executeUpdate();}}c.commit();}long count=likeCount(pid);broadcast("LIKE",Map.of("postId",pid,"likes",count));audit(uid,"LIKE_TOGGLE","post",pid);return Response.ok(Map.of("likes",count));}
+case "LIKE":return toggleLike(auth(q.token,false),num(d,"postId"));
+case "LIKE_STATE":{long pid=num(d,"postId"),uid=q.token==null?0:auth(q.token,false);try(Connection c=Database.open()){return Response.ok(likeState(c,pid,uid));}}
 case "RATE":{long uid=auth(q.token,false),pid=num(d,"postId");int stars=(int)num(d,"stars");if(stars<1||stars>5)throw new IllegalArgumentException("Chọn từ 1 đến 5 sao");rate("rate:"+uid,30,60000);try(Connection c=Database.open()){c.setAutoCommit(false);try(PreparedStatement x=c.prepareStatement("INSERT INTO ratings(post_id,user_id,stars) VALUES(?,?,?) ON DUPLICATE KEY UPDATE stars=VALUES(stars)")){x.setLong(1,pid);x.setLong(2,uid);x.setInt(3,stars);x.executeUpdate();}try(PreparedStatement x=c.prepareStatement("INSERT INTO rating_history(rating_id,stars) SELECT id,stars FROM ratings WHERE post_id=? AND user_id=?")){x.setLong(1,pid);x.setLong(2,uid);x.executeUpdate();}c.commit();}broadcast("RATE",Map.of("postId",pid,"stars",stars,"average",average(pid)));audit(uid,"RATE","post",pid);return Response.ok("Đã đánh giá");}
 case "DELETE_POST":case "DELETE_COMMENT":{long uid=auth(q.token,false),id=num(d,"id");boolean admin=isAdmin(uid);String table=q.type.equals("DELETE_POST")?"posts":"comments";try(Connection c=Database.open();PreparedStatement x=c.prepareStatement(q.type.equals("DELETE_POST")?"UPDATE posts SET status_id=2 WHERE id=? AND (author_id=? OR ?=1)":"UPDATE comments SET deleted=TRUE WHERE id=? AND (author_id=? OR ?=1)")){x.setLong(1,id);x.setLong(2,uid);x.setInt(3,admin?1:0);if(x.executeUpdate()==0)throw new IllegalArgumentException("Không có quyền hoặc nội dung không tồn tại");}audit(uid,"DELETE",table,id);broadcast(q.type,Map.of("id",id));return Response.ok("Đã xóa mềm");}
 case "CHANGE_PASSWORD":{long uid=auth(q.token,false);String old=str(d,"oldPassword"),np=str(d,"newPassword");if(np.length()<10)throw new IllegalArgumentException("Mật khẩu mới tối thiểu 10 ký tự");return changePassword(uid,old,np);}
@@ -21,7 +22,63 @@ case "ADMIN_DISABLE":{long uid=auth(q.token,true),target=num(d,"userId");try(Con
 default:throw new IllegalArgumentException("Lệnh không hỗ trợ");}}
 private Response commentOnce(long uid,String requestId,Map<String,Object> data)throws Exception{String key=uid+":"+requestId;CompletableFuture<Response> mine=new CompletableFuture<>();CompletableFuture<Response> existing=commentRequests.putIfAbsent(key,mine);if(existing!=null)return existing.get();try{Response response=createComment(uid,data);mine.complete(response);trimCommentRequests();return response;}catch(Exception e){mine.completeExceptionally(e);commentRequests.remove(key,mine);throw e;}}
 private void trimCommentRequests(){if(commentRequests.size()<=10000)return;for(var entry:commentRequests.entrySet()){if(commentRequests.size()<=8000)break;if(entry.getValue().isDone())commentRequests.remove(entry.getKey(),entry.getValue());}}
-private Response createComment(long uid,Map<String,Object> data)throws Exception{long postId=num(data,"postId");String body=text(str(data,"body"),2000);rate("comment:"+uid,8,60000);String duplicateKey=uid+":comment",bodyHash=Integer.toHexString(body.toLowerCase(Locale.ROOT).hashCode());if(bodyHash.equals(duplicate.get(duplicateKey)))throw new IllegalArgumentException("Nội dung lặp, vui lòng chỉnh sửa");if(body.toLowerCase(Locale.ROOT).matches("(?s).*\\b(spamword1|spamword2|scam)\\b.*"))throw new IllegalArgumentException("Nội dung có từ khóa bị chặn");Object parentValue=data.get("parentId");Long parentId=parentValue==null?null:((Number)parentValue).longValue();long commentId;try(Connection c=Database.open()){c.setAutoCommit(false);try{if(parentId!=null)validateCommentParent(c,parentId,postId);try(PreparedStatement x=c.prepareStatement("INSERT INTO comments(post_id,author_id,parent_comment_id,body) VALUES(?,?,?,?)",Statement.RETURN_GENERATED_KEYS)){x.setLong(1,postId);x.setLong(2,uid);if(parentId==null)x.setNull(3,Types.BIGINT);else x.setLong(3,parentId);x.setString(4,body);x.executeUpdate();try(ResultSet k=x.getGeneratedKeys()){if(!k.next())throw new SQLException("Không nhận được ID bình luận");commentId=k.getLong(1);}}c.commit();}catch(Exception e){c.rollback();throw e;}}duplicate.put(duplicateKey,bodyHash);attach(null,commentId,uid,data);broadcast("COMMENT",Map.of("id",commentId,"postId",postId,"body",body,"author",username(uid)));audit(uid,"COMMENT_CREATE","comment",commentId);return Response.ok(commentId);}
+private Response createComment(long uid, Map<String, Object> data) throws Exception {
+    long postId = num(data, "postId");
+    String body = text(str(data, "body"), 2000);
+    rate("comment:" + uid, 8, 60000);
+    String duplicateKey = uid + ":comment";
+    String bodyHash = Integer.toHexString(body.toLowerCase(Locale.ROOT).hashCode());
+    if (bodyHash.equals(duplicate.get(duplicateKey))) throw new IllegalArgumentException("Nội dung lặp, vui lòng chỉnh sửa");
+    if (body.toLowerCase(Locale.ROOT).matches("(?s).*\\b(spamword1|spamword2|scam)\\b.*")) {
+        throw new IllegalArgumentException("Nội dung có từ khóa bị chặn");
+    }
+    Object parentValue = data.get("parentId");
+    Long parentId = parentValue == null ? null : ((Number) parentValue).longValue();
+    long commentId;
+    Map<String, Object> comment = new LinkedHashMap<>();
+    try (Connection connection = Database.open()) {
+        connection.setAutoCommit(false);
+        try {
+            if (parentId != null) validateCommentParent(connection, parentId, postId);
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO comments(post_id,author_id,parent_comment_id,body) VALUES(?,?,?,?)",
+                    Statement.RETURN_GENERATED_KEYS)) {
+                insert.setLong(1, postId);
+                insert.setLong(2, uid);
+                if (parentId == null) insert.setNull(3, Types.BIGINT);
+                else insert.setLong(3, parentId);
+                insert.setString(4, body);
+                insert.executeUpdate();
+                try (ResultSet keys = insert.getGeneratedKeys()) {
+                    if (!keys.next()) throw new SQLException("Không nhận được ID bình luận");
+                    commentId = keys.getLong(1);
+                }
+            }
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT u.username,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.id=?")) {
+                query.setLong(1, commentId);
+                try (ResultSet row = query.executeQuery()) {
+                    if (!row.next()) throw new SQLException("Không tìm thấy bình luận vừa gửi");
+                    comment.put("author", row.getString("username"));
+                    comment.put("created", row.getTimestamp("created_at").toString());
+                }
+            }
+            connection.commit();
+        } catch (Exception error) {
+            connection.rollback();
+            throw error;
+        }
+    }
+    duplicate.put(duplicateKey, bodyHash);
+    attach(null, commentId, uid, data);
+    comment.put("id", commentId);
+    comment.put("postId", postId);
+    comment.put("parentId", parentId);
+    comment.put("body", body);
+    broadcast("COMMENT", comment);
+    audit(uid, "COMMENT_CREATE", "comment", commentId);
+    return Response.ok(Boolean.TRUE.equals(data.get("includeComment")) ? comment : commentId);
+}
 private void validateCommentParent(Connection c,long parentId,long postId)throws Exception{long current=parentId;int replyDepth=1;while(true){try(PreparedStatement x=c.prepareStatement("SELECT post_id,parent_comment_id,deleted FROM comments WHERE id=? FOR UPDATE")){x.setLong(1,current);try(ResultSet r=x.executeQuery()){if(!r.next()||r.getLong(1)!=postId||r.getBoolean(3))throw new IllegalArgumentException("Bình luận cha không hợp lệ");Object ancestor=r.getObject(2);if(ancestor==null)return;if(++replyDepth>MAX_COMMENT_DEPTH)throw new IllegalArgumentException("Luồng trả lời tối đa " + MAX_COMMENT_DEPTH + " cấp");current=((Number)ancestor).longValue();}}}}private Object list(String token) throws Exception {
     var rows = new ArrayList<Map<String,Object>>();
     Long viewer = token==null ? null : sessions.get(token);
@@ -34,7 +91,55 @@ private void validateCommentParent(Connection c,long parentId,long postId)throws
     }
     return rows;
 }
-private Object attachmentList(long pid)throws Exception{var rows=new ArrayList<Map<String,Object>>();try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT id,original_name,mime_type,size_bytes FROM attachments WHERE post_id=? ORDER BY id")){x.setLong(1,pid);try(ResultSet r=x.executeQuery()){while(r.next())rows.add(Map.of("id",r.getLong(1),"name",r.getString(2),"mime",r.getString(3),"size",r.getInt(4)));}}return rows;}private Object loadAttachment(long id)throws Exception{try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT stored_name,original_name,mime_type FROM attachments WHERE id=?")){x.setLong(1,id);try(ResultSet r=x.executeQuery()){if(!r.next())throw new IllegalArgumentException("Không tìm thấy ảnh đính kèm");String stored=r.getString(1);Path dir=Path.of(System.getenv().getOrDefault("FORUM_UPLOAD_DIR","uploads")).toAbsolutePath().normalize();Path file=dir.resolve(stored).normalize();if(!file.startsWith(dir)||!Files.isRegularFile(file))throw new IllegalArgumentException("Tệp ảnh trên server không còn tồn tại");byte[] bytes=Files.readAllBytes(file);if(bytes.length>5*1024*1024)throw new IllegalArgumentException("Tệp vượt giới hạn");return Map.of("name",r.getString(2),"mime",r.getString(3),"imageBase64",Base64.getEncoder().encodeToString(bytes));}}}private long likeCount(long pid)throws Exception{try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT COUNT(*) FROM post_likes WHERE post_id=?")){x.setLong(1,pid);try(ResultSet r=x.executeQuery()){r.next();return r.getLong(1);}}}private Object adminQuery(String sql)throws Exception{var rows=new ArrayList<Map<String,Object>>();try(Connection c=Database.open();PreparedStatement x=c.prepareStatement(sql);ResultSet r=x.executeQuery()){ResultSetMetaData md=r.getMetaData();while(r.next()){Map<String,Object> row=new LinkedHashMap<>();for(int i=1;i<=md.getColumnCount();i++)row.put(md.getColumnLabel(i),r.getObject(i));rows.add(row);}}return rows;}private Object comments(long pid)throws Exception{var a=new ArrayList<Map<String,Object>>();try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT c.id,c.parent_comment_id,c.body,u.username,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? AND c.deleted=FALSE ORDER BY c.id")){x.setLong(1,pid);try(ResultSet r=x.executeQuery()){while(r.next()){Map<String,Object>m=new HashMap<>();m.put("id",r.getLong(1));m.put("parentId",r.getObject(2));m.put("body",r.getString(3));m.put("author",r.getString(4));m.put("created",r.getTimestamp(5).toString());a.add(m);}}}return a;}
+private Object attachmentList(long pid)throws Exception{var rows=new ArrayList<Map<String,Object>>();try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT id,original_name,mime_type,size_bytes FROM attachments WHERE post_id=? ORDER BY id")){x.setLong(1,pid);try(ResultSet r=x.executeQuery()){while(r.next())rows.add(Map.of("id",r.getLong(1),"name",r.getString(2),"mime",r.getString(3),"size",r.getInt(4)));}}return rows;}private Object loadAttachment(long id)throws Exception{try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT stored_name,original_name,mime_type FROM attachments WHERE id=?")){x.setLong(1,id);try(ResultSet r=x.executeQuery()){if(!r.next())throw new IllegalArgumentException("Không tìm thấy ảnh đính kèm");String stored=r.getString(1);Path dir=Path.of(System.getenv().getOrDefault("FORUM_UPLOAD_DIR","uploads")).toAbsolutePath().normalize();Path file=dir.resolve(stored).normalize();if(!file.startsWith(dir)||!Files.isRegularFile(file))throw new IllegalArgumentException("Tệp ảnh trên server không còn tồn tại");byte[] bytes=Files.readAllBytes(file);if(bytes.length>5*1024*1024)throw new IllegalArgumentException("Tệp vượt giới hạn");return Map.of("name",r.getString(2),"mime",r.getString(3),"imageBase64",Base64.getEncoder().encodeToString(bytes));}}}
+private Response toggleLike(long uid, long postId) throws SQLException {
+    Map<String, Object> state;
+    try (Connection connection = Database.open()) {
+        connection.setAutoCommit(false);
+        try {
+            try (PreparedStatement lock = connection.prepareStatement("SELECT id FROM posts WHERE id=? FOR UPDATE")) {
+                lock.setLong(1, postId);
+                try (ResultSet rows = lock.executeQuery()) {
+                    if (!rows.next()) throw new IllegalArgumentException("Không tìm thấy bài viết.");
+                }
+            }
+            int removed;
+            try (PreparedStatement delete = connection.prepareStatement("DELETE FROM post_likes WHERE post_id=? AND user_id=?")) {
+                delete.setLong(1, postId);
+                delete.setLong(2, uid);
+                removed = delete.executeUpdate();
+            }
+            if (removed == 0) {
+                try (PreparedStatement insert = connection.prepareStatement("INSERT INTO post_likes(post_id,user_id) VALUES(?,?)")) {
+                    insert.setLong(1, postId);
+                    insert.setLong(2, uid);
+                    insert.executeUpdate();
+                }
+            }
+            state = likeState(connection, postId, uid);
+            connection.commit();
+        } catch (Exception error) {
+            connection.rollback();
+            throw error;
+        }
+    }
+    broadcast("LIKE", Map.of("postId", postId, "likes", state.get("likes")));
+    audit(uid, "LIKE_TOGGLE", "post", postId);
+    return Response.ok(state);
+}
+
+private Map<String, Object> likeState(Connection connection, long postId, long uid) throws SQLException {
+    String sql = "SELECT COUNT(*) AS likes, COUNT(CASE WHEN user_id=? THEN 1 END) AS liked FROM post_likes WHERE post_id=?";
+    try (PreparedStatement query = connection.prepareStatement(sql)) {
+        query.setLong(1, uid);
+        query.setLong(2, postId);
+        try (ResultSet rows = query.executeQuery()) {
+            rows.next();
+            return Map.of("likes", rows.getLong("likes"), "liked", rows.getLong("liked") != 0);
+        }
+    }
+}
+private Object adminQuery(String sql)throws Exception{var rows=new ArrayList<Map<String,Object>>();try(Connection c=Database.open();PreparedStatement x=c.prepareStatement(sql);ResultSet r=x.executeQuery()){ResultSetMetaData md=r.getMetaData();while(r.next()){Map<String,Object> row=new LinkedHashMap<>();for(int i=1;i<=md.getColumnCount();i++)row.put(md.getColumnLabel(i),r.getObject(i));rows.add(row);}}return rows;}private Object comments(long pid)throws Exception{var a=new ArrayList<Map<String,Object>>();try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT c.id,c.parent_comment_id,c.body,u.username,c.created_at FROM comments c JOIN users u ON u.id=c.author_id WHERE c.post_id=? AND c.deleted=FALSE ORDER BY c.id")){x.setLong(1,pid);try(ResultSet r=x.executeQuery()){while(r.next()){Map<String,Object>m=new HashMap<>();m.put("id",r.getLong(1));m.put("parentId",r.getObject(2));m.put("body",r.getString(3));m.put("author",r.getString(4));m.put("created",r.getTimestamp(5).toString());a.add(m);}}}return a;}
 private long auth(String t,boolean admin){Long id=sessions.get(t);if(id==null)throw new IllegalArgumentException("Đăng nhập lại");try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT active,role_id FROM users WHERE id=?")){x.setLong(1,id);try(ResultSet r=x.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new IllegalArgumentException("Tài khoản đã bị vô hiệu hóa");if(admin&&r.getInt(2)!=2)throw new IllegalArgumentException("Chỉ quản trị viên");}}catch(SQLException e){throw new IllegalArgumentException("Không xác minh được phiên");}return id;}private boolean isAdmin(long id){try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT role_id=2 FROM users WHERE id=? AND active=TRUE")){x.setLong(1,id);try(ResultSet r=x.executeQuery()){return r.next()&&r.getBoolean(1);}}catch(Exception e){return false;}}
 private void rate(String k,int max,long window){long now=System.currentTimeMillis(),prev=limits.getOrDefault(k,0L);if(now-prev<window/max)throw new IllegalArgumentException("Thao tác quá nhanh, vui lòng thử lại");limits.put(k,now);}private void spam(long uid,String kind,String s){rate(kind+":"+uid,8,60000);String key=uid+":"+kind,hash=Integer.toHexString(s.trim().toLowerCase().hashCode());String old=duplicate.put(key,hash);if(hash.equals(old))throw new IllegalArgumentException("Nội dung lặp, vui lòng chỉnh sửa");if(s.toLowerCase().matches("(?s).*\\b(spamword1|spamword2|scam)\\b.*"))throw new IllegalArgumentException("Nội dung có từ khóa bị chặn");}
 private String text(String s,int max){s=s.trim();if(s.isEmpty()||s.length()>max)throw new IllegalArgumentException("Độ dài nội dung không hợp lệ");return s;}private String str(Map<String,Object>d,String k){Object x=d.get(k);if(x==null)throw new IllegalArgumentException("Thiếu "+k);return String.valueOf(x);}private long num(Map<String,Object>d,String k){return ((Number)d.get(k)).longValue();}private String username(long id)throws Exception{try(Connection c=Database.open();PreparedStatement x=c.prepareStatement("SELECT username FROM users WHERE id=?")){x.setLong(1,id);try(ResultSet r=x.executeQuery()){r.next();return r.getString(1);}}}
