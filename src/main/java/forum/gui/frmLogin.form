@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Form version="1.3" maxVersion="1.9" type="org.netbeans.modules.form.forminfo.JFrameFormInfo">
+  <Properties>
+    <Property name="title" type="java.lang.String" value="Realtime Forum | Đăng nhập"/>
+    <Property name="defaultCloseOperation" type="int" value="3"/>
+  </Properties>
+  <SyntheticProperties><SyntheticProperty name="formSizePolicy" type="int" value="1"/><SyntheticProperty name="generateCenter" type="boolean" value="true"/></SyntheticProperties>
+  <AuxValues><AuxValue name="FormSettings_autoResourcing" type="int" value="0"/><AuxValue name="FormSettings_layoutCodeTarget" type="int" value="1"/><AuxValue name="FormSettings_listenerGenerationStyle" type="int" value="3"/><AuxValue name="FormSettings_variablesLocal" type="boolean" value="false"/></AuxValues>
+  <Layout>
+    <DimensionLayout dim="0"><Group type="103" groupAlignment="0"><Component id="rootPanel" alignment="0" min="-2" max="32767" pref="500"/></Group></DimensionLayout>
+    <DimensionLayout dim="1"><Group type="103" groupAlignment="0"><Component id="rootPanel" alignment="0" min="-2" max="32767" pref="660"/></Group></DimensionLayout>
+  </Layout>
+  <SubComponents>
+    <Container class="javax.swing.JPanel" name="rootPanel">
+      <Layout class="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout"/>
+      <SubComponents>
+        <Container class="javax.swing.JPanel" name="cardPreview">
+          <Properties><Property name="preferredSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor"><Dimension value="[440,550]"/></Property></Properties>
+          <Constraints><Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription"><BorderConstraints direction="Center"/></Constraint></Constraints>
+          <Layout class="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout"><Property name="hgap" type="int" value="8"/><Property name="vgap" type="int" value="10"/></Layout>
+          <SubComponents>
+            <Container class="javax.swing.JPanel" name="previewHeader">
+              <Constraints><Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription"><BorderConstraints direction="North"/></Constraint></Constraints>
+              <Layout class="org.netbeans.modules.form.compat2.layouts.DesignFlowLayout"><Property name="alignment" type="int" value="1"/><Property name="hgap" type="int" value="8"/><Property name="vgap" type="int" value="8"/></Layout>
+              <SubComponents>
+                <Component class="javax.swing.JLabel" name="previewBrand"><Properties><Property name="text" type="java.lang.String" value="Realtime Forum"/></Properties></Component>
+                <Component class="javax.swing.JLabel" name="previewTitle"><Properties><Property name="text" type="java.lang.String" value="Chào mừng trở lại"/></Properties></Component>
+                <Component class="javax.swing.JLabel" name="previewSubtitle"><Properties><Property name="text" type="java.lang.String" value="Đăng nhập để tham gia thảo luận."/></Properties></Component>
+              </SubComponents>
+            </Container>
+            <Container class="javax.swing.JPanel" name="previewFields">
+              <Constraints><Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription"><BorderConstraints direction="Center"/></Constraint></Constraints>
+              <Layout class="org.netbeans.modules.form.compat2.layouts.DesignGridLayout"><Property name="rows" type="int" value="4"/><Property name="columns" type="int" value="2"/><Property name="hgap" type="int" value="8"/><Property name="vgap" type="int" value="8"/></Layout>
+              <SubComponents>
+                <Component class="javax.swing.JLabel" name="serverLabelPreview"><Properties><Property name="text" type="java.lang.String" value="Địa chỉ server"/></Properties></Component>
+                <Component class="javax.swing.JTextField" name="previewHost"><Properties><Property name="text" type="java.lang.String" value="127.0.0.1"/></Properties></Component>
+                <Component class="javax.swing.JLabel" name="portLabelPreview"><Properties><Property name="text" type="java.lang.String" value="Cổng TCP"/></Properties></Component>
+                <Component class="javax.swing.JTextField" name="previewPort"><Properties><Property name="text" type="java.lang.String" value="5050"/></Properties></Component>
+                <Component class="javax.swing.JLabel" name="usernameLabelPreview"><Properties><Property name="text" type="java.lang.String" value="Tên tài khoản"/></Properties></Component>
+                <Component class="javax.swing.JTextField" name="previewUsername"/>
+                <Component class="javax.swing.JLabel" name="passwordLabelPreview"><Properties><Property name="text" type="java.lang.String" value="Mật khẩu"/></Properties></Component>
+                <Component class="javax.swing.JPasswordField" name="previewPassword"/>
+              </SubComponents>
+            </Container>
+            <Container class="javax.swing.JPanel" name="previewFooter">
+              <Constraints><Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription"><BorderConstraints direction="South"/></Constraint></Constraints>
+              <Layout class="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout"/>
+              <SubComponents>
+                <Container class="javax.swing.JPanel" name="previewActions">
+                  <Constraints><Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription"><BorderConstraints direction="Center"/></Constraint></Constraints>
+                  <Layout class="org.netbeans.modules.form.compat2.layouts.DesignFlowLayout"><Property name="alignment" type="int" value="1"/><Property name="hgap" type="int" value="8"/><Property name="vgap" type="int" value="8"/></Layout>
+                  <SubComponents>
+                    <Component class="javax.swing.JButton" name="previewLogin"><Properties><Property name="text" type="java.lang.String" value="Đăng nhập"/></Properties></Component>
+                    <Component class="javax.swing.JButton" name="previewRegister"><Properties><Property name="text" type="java.lang.String" value="Tạo tài khoản mới"/></Properties></Component>
+                    <Component class="javax.swing.JButton" name="previewGuest"><Properties><Property name="text" type="java.lang.String" value="Xem với tư cách khách"/></Properties></Component>
+                  </SubComponents>
+                </Container>
+                <Component class="javax.swing.JLabel" name="previewStatus">
+                  <Properties><Property name="text" type="java.lang.String" value="Trạng thái đăng nhập"/></Properties>
+                  <Constraints><Constraint layoutClass="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout" value="org.netbeans.modules.form.compat2.layouts.DesignBorderLayout$BorderConstraintsDescription"><BorderConstraints direction="South"/></Constraint></Constraints>
+                </Component>
+              </SubComponents>
+            </Container>
+          </SubComponents>
+        </Container>
+      </SubComponents>
+    </Container>
+  </SubComponents>
+</Form>

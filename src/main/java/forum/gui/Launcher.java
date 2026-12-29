@@ -8,9 +8,9 @@ public class Launcher {
         String mode = args.length == 0 ? "client" : args[0].trim().toLowerCase(java.util.Locale.ROOT);
         SwingUtilities.invokeLater(() -> {
             if ("client".equals(mode)) {
-                new LoginFrame().setVisible(true);
+                new frmLogin().setVisible(true);
             } else if ("server".equals(mode)) {
-                ServerFrame server = new ServerFrame();
+                frmServer server = new frmServer();
                 server.setVisible(true);
                 server.startServer();
             } else {

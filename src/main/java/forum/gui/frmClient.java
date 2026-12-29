@@ -11,7 +11,6 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -65,16 +64,17 @@ import javax.swing.WindowConstants;
 import javax.swing.border.EmptyBorder;
 import org.glassfish.tyrus.client.ClientManager;
 
-public class ClientFrame extends JFrame {
+public class frmClient extends JFrame {
     private final String host, token, username;
     private final int port;
     private final boolean guest;
     //GEN-BEGIN:variables
-    private JPanel rootPanel;
+    private JPanel rootPanel, topBarPanel, contentPanel, leftSidebar, rightSidebar, centerColumn, pageStack;
+    private JLabel topBarPreview, leftPreview, centerPreview, rightPreview;
+    private JTextArea leftMenuPreview, postPreview, rightInfoPreview;
+    private JButton accountPreview, feedActionPreview;
     //GEN-END:variables
-    private JPanel contentPanel, leftSidebar, rightSidebar, feedPanel, centerColumn;
-    private JPanel pageStack, composePage;
-    private CardLayout pageLayout;
+    private JPanel feedPanel, composePage;
     private JScrollPane feedScroll;
     private JTextArea composer;
     private JLabel status, composeStatus, composeAttachmentStatus;
@@ -92,13 +92,14 @@ public class ClientFrame extends JFrame {
     private int previewGeneration;
     private boolean leftVisible, rightVisible;
 
-    public ClientFrame(String host, int port, String token, String username) {
+    public frmClient(String host, int port, String token, String username) {
         this.host = host;
         this.port = port;
         this.token = token;
         this.username = username;
         this.guest = token == null;
         initComponents();
+        installRuntimePanels();
         setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent e) { closeEvents(); }
@@ -116,21 +117,56 @@ public class ClientFrame extends JFrame {
 
         rootPanel = new JPanel(new BorderLayout());
         rootPanel.setBackground(ForumTheme.CANVAS);
-        rootPanel.add(buildTopBar(), BorderLayout.NORTH);
+        topBarPanel = new JPanel(new BorderLayout());
+        topBarPreview = new JLabel("Realtime Forum", SwingConstants.CENTER);
+        topBarPreview.setOpaque(true);
+        topBarPreview.setBackground(ForumTheme.SURFACE);
+        topBarPreview.setForeground(ForumTheme.MUTED);
+        topBarPanel.setPreferredSize(new Dimension(1000, 52));
+        topBarPanel.add(topBarPreview, BorderLayout.CENTER);
+        accountPreview = new JButton("Tài khoản");
+        accountPreview.setEnabled(false);
+        topBarPanel.add(accountPreview, BorderLayout.EAST);
+        rootPanel.add(topBarPanel, BorderLayout.NORTH);
 
-        pageLayout = new CardLayout();
-        pageStack = new JPanel(pageLayout);
+        pageStack = new JPanel(new BorderLayout());
         pageStack.setBackground(ForumTheme.CANVAS);
         contentPanel = new JPanel(new BorderLayout(18, 0));
         contentPanel.setBackground(ForumTheme.CANVAS);
         contentPanel.setBorder(new EmptyBorder(22, 24, 22, 24));
-        leftSidebar = buildLeftSidebar();
-        rightSidebar = buildRightSidebar();
-        centerColumn = buildCenterColumn();
+
+        leftSidebar = new JPanel(new BorderLayout());
+        leftPreview = new JLabel("Điều hướng", SwingConstants.CENTER);
+        leftSidebar.setPreferredSize(new Dimension(220, 620));
+        leftSidebar.add(leftPreview, BorderLayout.NORTH);
+        leftMenuPreview = new JTextArea("Bảng tin · Soạn bài · Về diễn đàn");
+        leftMenuPreview.setEditable(false);
+        leftMenuPreview.setLineWrap(true);
+        leftSidebar.add(leftMenuPreview, BorderLayout.CENTER);
+        centerColumn = new JPanel(new BorderLayout());
+        centerPreview = new JLabel("Bảng tin · Soạn bài · Bài đăng", SwingConstants.CENTER);
+        centerColumn.setPreferredSize(new Dimension(560, 620));
+        centerColumn.add(centerPreview, BorderLayout.NORTH);
+        postPreview = new JTextArea("Bài đăng · Ảnh · Bình luận · Trả lời · Đánh giá");
+        postPreview.setEditable(false);
+        postPreview.setLineWrap(true);
+        postPreview.setWrapStyleWord(true);
+        centerColumn.add(postPreview, BorderLayout.CENTER);
+        feedActionPreview = new JButton("Thích   Bình luận   Đánh giá");
+        feedActionPreview.setEnabled(false);
+        centerColumn.add(feedActionPreview, BorderLayout.SOUTH);
+        rightSidebar = new JPanel(new BorderLayout());
+        rightPreview = new JLabel("Cộng đồng", SwingConstants.CENTER);
+        rightSidebar.setPreferredSize(new Dimension(260, 620));
+        rightSidebar.add(rightPreview, BorderLayout.NORTH);
+        rightInfoPreview = new JTextArea("Hoạt động · Chủ đề · Java · Swing · WebSocket");
+        rightInfoPreview.setEditable(false);
+        rightInfoPreview.setLineWrap(true);
+        rightSidebar.add(rightInfoPreview, BorderLayout.CENTER);
+        contentPanel.add(leftSidebar, BorderLayout.WEST);
         contentPanel.add(centerColumn, BorderLayout.CENTER);
-        pageStack.add(contentPanel, "feed");
-        composePage = buildComposePage();
-        pageStack.add(composePage, "compose");
+        contentPanel.add(rightSidebar, BorderLayout.EAST);
+        pageStack.add(contentPanel, BorderLayout.CENTER);
         rootPanel.add(pageStack, BorderLayout.CENTER);
         setContentPane(rootPanel);
 
@@ -144,9 +180,30 @@ public class ClientFrame extends JFrame {
         addComponentListener(new ComponentAdapter() {
             @Override public void componentResized(ComponentEvent e) { resizeTimer.restart(); }
         });
-        applyResponsiveColumns();
     }
     //GEN-END:initComponents
+
+    private JLabel designPreview(String text) {
+        JLabel preview = new JLabel(text, SwingConstants.CENTER);
+        preview.setOpaque(true);
+        preview.setBackground(ForumTheme.SURFACE);
+        preview.setForeground(ForumTheme.MUTED);
+        preview.setBorder(BorderFactory.createLineBorder(ForumTheme.LINE));
+        return preview;
+    }
+
+    private void installRuntimePanels() {
+        topBarPanel.removeAll();
+        topBarPanel.add(buildTopBar(), BorderLayout.CENTER);
+        leftSidebar.removeAll();
+        leftSidebar.add(buildLeftSidebar(), BorderLayout.CENTER);
+        rightSidebar.removeAll();
+        rightSidebar.add(buildRightSidebar(), BorderLayout.CENTER);
+        centerColumn.removeAll();
+        centerColumn.add(buildCenterColumn(), BorderLayout.CENTER);
+        composePage = buildComposePage();
+        applyResponsiveColumns();
+    }
 
     private JPanel buildTopBar() {
         JPanel bar = new JPanel(new BorderLayout(18, 0));
@@ -442,12 +499,18 @@ public class ClientFrame extends JFrame {
 
     private void showComposePage() {
         if (guest) { openLogin(); return; }
-        pageLayout.show(pageStack, "compose");
+        pageStack.removeAll();
+        pageStack.add(composePage, BorderLayout.CENTER);
+        pageStack.revalidate();
+        pageStack.repaint();
         SwingUtilities.invokeLater(() -> composer.requestFocusInWindow());
     }
 
     private void showFeedPage() {
-        pageLayout.show(pageStack, "feed");
+        pageStack.removeAll();
+        pageStack.add(contentPanel, BorderLayout.CENTER);
+        pageStack.revalidate();
+        pageStack.repaint();
         feedScroll.getVerticalScrollBar().setValue(0);
     }
 
@@ -1079,7 +1142,7 @@ public class ClientFrame extends JFrame {
 
     private void openLogin() {
         closeEvents();
-        new LoginFrame().setVisible(true);
+        new frmLogin().setVisible(true);
         dispose();
     }
 
@@ -1094,8 +1157,7 @@ public class ClientFrame extends JFrame {
     }
 
     private void setStatus(String text, boolean error) {
-        JLabel target = pageStack != null && pageStack.getComponentCount() > 1
-                && composePage != null && composePage.isShowing() ? composeStatus : status;
+        JLabel target = composePage != null && composePage.isShowing() ? composeStatus : status;
         if (target == null) return;
         target.setText(text == null || text.isBlank() ? " " : text);
         target.setForeground(error ? new Color(176, 51, 59) : ForumTheme.MUTED);
@@ -1122,8 +1184,8 @@ public class ClientFrame extends JFrame {
     private record CommentNode(Map<String, Object> data, int depth, boolean orphan) { }
 
     private static final class ClientEndpoint extends Endpoint {
-        private final ClientFrame ui;
-        ClientEndpoint(ClientFrame ui) { this.ui = ui; }
+        private final frmClient ui;
+        ClientEndpoint(frmClient ui) { this.ui = ui; }
         @Override public void onOpen(Session session, EndpointConfig config) {
             session.addMessageHandler(String.class, ui::onEvent);
         }

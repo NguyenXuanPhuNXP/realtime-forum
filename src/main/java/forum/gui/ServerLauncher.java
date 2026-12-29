@@ -8,7 +8,7 @@ public final class ServerLauncher {
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            ServerFrame server = new ServerFrame();
+            frmServer server = new frmServer();
             server.setVisible(true);
             server.startServer();
         });
