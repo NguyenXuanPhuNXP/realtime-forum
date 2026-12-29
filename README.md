@@ -70,7 +70,7 @@ Internet: đặt server trên máy có IP công cộng hoặc VPS; mở/chuyển
 
 ## Tệp đính kèm, chống spam và giới hạn hiện tại
 
-Bài viết có thể đính kèm một ảnh JPEG, PNG, GIF hoặc video MP4, tối đa 5 MiB mỗi tệp. Bình luận hỗ trợ đính kèm ảnh. Server kiểm tra nội dung tệp rồi lưu bằng tên UUID trong `uploads`. MySQL lưu thông tin tham chiếu. Nút **Phát video** mở trình phát trong ứng dụng. Dùng MP4 mã hóa H.264 và âm thanh AAC nếu có. Khi build lần đầu Maven tải các thư viện JavaFX cần cho trình phát. Nút chia sẻ sao chép mã tham chiếu bài viết vào clipboard.
+Bài viết có thể đính kèm một ảnh JPEG, PNG, GIF hoặc video MP4, tối đa 5 MiB mỗi tệp. Bình luận hỗ trợ đính kèm ảnh. Server kiểm tra nội dung tệp rồi lưu bằng tên UUID trong `uploads`. MySQL lưu thông tin tham chiếu. Nút **Phát video** mở trình phát trong ứng dụng. Dùng MP4 mã hóa H.264 và âm thanh AAC nếu có. Khi build lần đầu Maven tải các thư viện JavaFX cần cho trình phát.
 
 Server có giới hạn tần suất theo token/IP, chặn nội dung trùng gần nhau, từ khóa mẫu `spamword1`, `spamword2`, `scam`; danh sách từ khóa là ví dụ cần cấu hình phù hợp tiếng Việt. Các bộ đếm in-memory mất khi restart và lọc từ khóa có thể bỏ sót/đánh nhầm. Chúng không thay thế kiểm duyệt. Đã có đăng nhập PBKDF2-HMAC-SHA256 với salt ngẫu nhiên, prepared statements, giới hạn thông điệp và xử lý ngắt kết nối.
 

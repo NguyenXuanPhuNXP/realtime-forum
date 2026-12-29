@@ -17,7 +17,6 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
-import java.awt.Toolkit;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
@@ -940,14 +939,11 @@ public class frmClient extends JFrame {
         authorBlock.add(authorInfo, BorderLayout.CENTER);
         head.add(authorBlock, BorderLayout.CENTER);
 
-        JButton options = ForumTheme.softButton("Tùy chọn");
-        JPopupMenu postMenu = new JPopupMenu();
-        JMenuItem share = new JMenuItem("Sao chép mã bài viết");
-        share.addActionListener(e -> copyReference(id));
-        postMenu.add(share);
         JMenuItem save = new JMenuItem();
         JMenuItem pin = new JMenuItem();
         if (!guest) {
+            JButton options = ForumTheme.softButton("Tùy chọn");
+            JPopupMenu postMenu = new JPopupMenu();
             save.addActionListener(e -> {
                 boolean saved = !Boolean.TRUE.equals(post.get("saved"));
                 runAction("SAVE_POST", Map.of("postId", id, "saved", saved), response -> {
@@ -980,10 +976,10 @@ public class frmClient extends JFrame {
                 delete.addActionListener(e -> confirmDeletePost(id));
                 postMenu.add(delete);
             }
+            options.addActionListener(e -> postMenu.show(options,
+                    options.getWidth() - postMenu.getPreferredSize().width, options.getHeight()));
+            head.add(options, BorderLayout.EAST);
         }
-        options.addActionListener(e -> postMenu.show(options,
-                options.getWidth() - postMenu.getPreferredSize().width, options.getHeight()));
-        head.add(options, BorderLayout.EAST);
         head.setAlignmentX(Component.LEFT_ALIGNMENT);
         addCardRow(card, head);
 
@@ -1674,14 +1670,6 @@ public class frmClient extends JFrame {
     private void confirmDeleteComment(long id) {
         if (JOptionPane.showConfirmDialog(this, "Xóa mềm bình luận này?", "Xác nhận", JOptionPane.YES_NO_OPTION)
                 == JOptionPane.YES_OPTION) runAction("DELETE_COMMENT", Map.of("id", id), this::refreshFeed);
-    }
-
-    private void copyReference(long id) {
-        try {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
-                    new java.awt.datatransfer.StringSelection("Bài viết #" + id + " trên Realtime Forum"), null);
-            setStatus("Đã sao chép mã tham chiếu bài viết.", false);
-        } catch (Exception ex) { setStatus("Không thể truy cập clipboard.", true); }
     }
 
     private void runAction(String command, Map<String, Object> data, Runnable success) {
