@@ -13,8 +13,8 @@ Diễn đàn mini viết bằng Java 17, MySQL và Swing. Đây là **một proj
 - `forum.client`: kết nối WebSocket client nằm cùng lớp giao diện.
 - `forum.network`: TCP client.
 - `forum.database`: kết nối MySQL; `forum.model`: request/response.
-- TCP dùng khung nhị phân `int32 length` big-endian rồi JSON UTF-8 (`type`, `token`, `data`); tối đa 8 MiB/request (đủ cho ảnh 5 MiB đã mã hóa Base64). Response có `ok`, `message`, `data`; kết nối nhiều client được phục vụ qua thread pool. Lệnh gồm REGISTER, LOGIN, LIST, COMMENTS, POST, COMMENT, RATE, DELETE_POST, DELETE_COMMENT, CHANGE_PASSWORD, ADMIN_DISABLE.
-- WebSocket dùng handshake HTTP Upgrade chuẩn tại `/events` trên cổng TCP+1 và chỉ đẩy sự kiện JSON; không có trang HTTP/REST. Cổng WS mặc định 5051. Câu lệnh văn bản được kiểm tra riêng theo giới hạn trường; ảnh được chọn từ client, mã hóa Base64, giới hạn 5 MiB và kiểm tra ở server.
+- TCP dùng khung nhị phân `int32 length` big-endian rồi JSON UTF-8 (`type`, `token`, `data`), tối đa 8 MiB/request. Tệp đính kèm được mã hóa Base64 và giới hạn 5 MiB trước khi mã hóa. Response có `ok`, `message`, `data`. Thread pool phục vụ nhiều kết nối. Lệnh gồm REGISTER, LOGIN, LIST, COMMENTS, POST, COMMENT, RATE, DELETE_POST, DELETE_COMMENT, CHANGE_PASSWORD, ADMIN_DISABLE.
+- WebSocket dùng handshake HTTP Upgrade chuẩn tại `/events` trên cổng TCP+1 để đẩy sự kiện JSON. Cổng WS mặc định 5051. Server kiểm tra giới hạn của từng trường văn bản và nội dung tệp đính kèm.
 - Không dùng UDP hay API bên ngoài. Client LAN/Internet kết nối trực tiếp tới server.
 
 ## Ma trận quyền
@@ -25,7 +25,10 @@ Diễn đàn mini viết bằng Java 17, MySQL và Swing. Đây là **một proj
 | Đăng bài, bình luận, trả lời, đánh giá | Không | Có | Có |
 | Xóa bài/bình luận của mình | Không | Có | Có |
 | Quản lý tài khoản, xóa nội dung người khác | Không | Không | Có |
-| Sửa bài/duyệt bài | Không | Không | Không |
+| Sửa nội dung bài viết của mình | Không | Có | Có |
+| Báo cáo và lưu bài viết | Không | Có | Có |
+| Xem thông báo của mình | Không | Có | Có |
+| Ghim, bỏ ghim và xử lý báo cáo | Không | Không | Có |
 
 Server lấy danh tính từ token phiên ngẫu nhiên lưu phía server; role được đọc từ MySQL khi kiểm tra lệnh admin. Không tin role từ client. Bài xóa chuyển trạng thái, bình luận có cờ xóa.
 
@@ -38,6 +41,7 @@ Chạy `src/main/resources/schema.sql` bằng MySQL 8+. Các bảng độc lập
 1. Cài JDK 17+, NetBeans có Maven, MySQL 8+.
 2. NetBeans: **File > Open Project**, chọn thư mục chứa README này. Mở tab Projects, chọn project `RealtimeForum`; Maven tải các thư viện phụ thuộc.
 3. Chạy `schema.sql` trong MySQL Workbench hoặc `mysql -u root -p < src/main/resources/schema.sql`.
+   Với cơ sở dữ liệu đã có, chạy `migration_v3_post_features.sql` bằng tài khoản MySQL có quyền tạo bảng. Nếu cơ sở dữ liệu chưa có bảng `post_likes`, chạy `migration_v2_post_likes.sql` trước. Hai migration có thể chạy lại an toàn.
 4. Tạo user DB giới hạn quyền cho ứng dụng, ví dụ trong MySQL:
 
    ```sql
@@ -64,9 +68,9 @@ Nếu không kết nối được, kiểm tra hai máy cùng LAN, IP chưa đổ
 
 Internet: đặt server trên máy có IP công cộng hoặc VPS; mở/chuyển tiếp TCP 5050 và 5051, cấu hình DNS/IP công cộng trong client. Không công khai MySQL. Dùng VPN hoặc tunnel bảo mật; trước triển khai thật cần TLS cho cả TCP và WSS, quản lý secrets, giới hạn firewall và kiểm tra tải. Mẫu hiện tại dùng `ws://` và TCP thuần cho mục đích demo, không mã hóa lưu lượng.
 
-## Ảnh, chống spam và giới hạn hiện tại
+## Tệp đính kèm, chống spam và giới hạn hiện tại
 
-Ảnh nhận qua Base64 trong lệnh, tối đa 5 MiB; server giải mã và thử đọc ảnh bằng ImageIO trước khi ghi tên UUID vào `uploads`, MySQL chỉ lưu tham chiếu. Chỉ ảnh được giải mã hợp lệ mới nhận; triển khai thực tế cần whitelist định dạng/magic bytes, giới hạn số chiều, quét file và phục vụ file an toàn. Client có nút chọn ảnh để đính kèm bài viết hoặc bình luận; ảnh trong bài viết được tải và hiển thị trực tiếp dưới nội dung, giữ tỷ lệ và giới hạn kích thước hiển thị. Bản giao diện hiện dùng avatar chữ cái, menu bài viết theo quyền, nút thích/bình luận/chia sẻ tham chiếu, chọn sao và vùng trả lời; nút chia sẻ sao chép mã tham chiếu bài viết vào clipboard, không phát hành nội dung ra dịch vụ bên ngoài.
+Bài viết có thể đính kèm một ảnh JPEG, PNG, GIF hoặc video MP4, tối đa 5 MiB mỗi tệp. Bình luận hỗ trợ đính kèm ảnh. Server kiểm tra nội dung tệp rồi lưu bằng tên UUID trong `uploads`. MySQL lưu thông tin tham chiếu. Nút **Phát video** mở trình phát trong ứng dụng. Dùng MP4 mã hóa H.264 và âm thanh AAC nếu có. Khi build lần đầu Maven tải các thư viện JavaFX cần cho trình phát. Nút chia sẻ sao chép mã tham chiếu bài viết vào clipboard.
 
 Server có giới hạn tần suất theo token/IP, chặn nội dung trùng gần nhau, từ khóa mẫu `spamword1`, `spamword2`, `scam`; danh sách từ khóa là ví dụ cần cấu hình phù hợp tiếng Việt. Các bộ đếm in-memory mất khi restart và lọc từ khóa có thể bỏ sót/đánh nhầm. Chúng không thay thế kiểm duyệt. Đã có đăng nhập PBKDF2-HMAC-SHA256 với salt ngẫu nhiên, prepared statements, giới hạn thông điệp và xử lý ngắt kết nối.
 
@@ -83,14 +87,16 @@ Server có giới hạn tần suất theo token/IP, chặn nội dung trùng g�
 - `frmLogin` và `frmRegister` là các form Swing riêng có cặp `.java`/`.form`; đăng ký kiểm tra đầu vào và không cho chọn role.
 - Tài khoản USER sau đăng nhập vào bảng tin dạng thẻ. Mỗi thẻ có tác giả, thời gian, nội dung, lượt thích, điểm trung bình, các bình luận/trả lời, phản hồi realtime và tùy chọn xem ảnh lưu trên server. Nút xóa bài/bình luận chỉ hiện với nội dung của chính tài khoản; server vẫn kiểm quyền.
 - Tài khoản ADMIN được điều hướng sang `frmAdmin`, gồm các mục tài khoản, bài viết và bình luận. Lệnh `ADMIN_LIST_*` và `ADMIN_TOGGLE_USER` luôn được xác thực lại role ở server.
-- Admin mở bảng tin bằng nút **Mở bảng tin**. Quản lý tài khoản đổi trạng thái khóa/mở; quản lý bài và bình luận dùng xóa mềm.
+- Admin mở bảng tin bằng nút **Mở bảng tin** và quay lại bằng nút **Về quản trị**. **Khóa tài khoản** chặn đăng nhập và các thao tác yêu cầu xác thực. **Mở khóa tài khoản** khôi phục quyền truy cập với tài khoản và dữ liệu cũ. Quản lý bài và bình luận dùng xóa mềm.
+- Menu **Tùy chọn** của bài viết có các thao tác chỉnh sửa, báo cáo, lưu hoặc ghim theo quyền của tài khoản. Trong màn hình chỉnh sửa, tác giả có thể xem ảnh hoặc mở video của tệp hiện tại và tệp mới trước khi lưu. Có thể đăng bài chỉ gồm ảnh hoặc video. Bài ghim nằm đầu bảng tin và admin xử lý báo cáo trong tab **Báo cáo**.
+- Mục **Đã lưu** hiển thị bài đã lưu riêng của tài khoản. Mục **Thông báo** hiển thị lượt thích, bình luận trên bài của bạn và câu trả lời cho bình luận của bạn. Bạn có thể mở bài hoặc đánh dấu đã đọc ngay từ danh sách.
 - Mỗi bài có tối đa một lượt thích cho một người dùng; nhấn lại để bỏ thích. Chạy migration `src/main/resources/migration_v2_post_likes.sql` một lần để thêm bảng `post_likes`. Migration dùng `CREATE TABLE IF NOT EXISTS`, không xóa hay sửa dữ liệu cũ. Dự án đã được cập nhật `schema.sql` cho cài đặt mới.
 - Ảnh JPEG/PNG/GIF tối đa 5 MiB và 40 megapixel; server kiểm tra nội dung ảnh, không dựa vào phần mở rộng do client gửi. Tên ảnh chỉ là metadata, đường dẫn lưu dùng UUID. Lệnh tải ảnh cũng tra ID trong DB và kiểm tra đường dẫn nằm dưới thư mục upload.
 
 ## Lưu ý vận hành
 
 - Nếu server cũ đang chạy, bấm **Dừng** trước khi khởi chạy server lần nữa để tránh chiếm cổng. Mỗi máy client chạy F6; máy chủ chạy riêng `ServerLauncher.java` bằng Shift+F6.
-- Không chạy lại toàn bộ `schema.sql` trên cơ sở dữ liệu đang có chỉ để cập nhật giao diện. Với CSDL hiện hữu chỉ chạy migration v2 ở trên; sao lưu định kỳ vẫn cần thiết.
+- Với cơ sở dữ liệu hiện hữu, dùng tệp migration tương ứng để thêm các bảng còn thiếu. `schema.sql` dành cho cài đặt mới.
 - README mô tả cấu hình mẫu. Biến môi trường hiện tại và thông tin kết nối của bạn không bị thay đổi bởi các thay đổi giao diện.
 
 

@@ -8,6 +8,7 @@ import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
 import jakarta.websocket.Session;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -22,6 +23,8 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.ActionEvent;
 import java.awt.image.BufferedImage;
 import java.awt.Graphics2D;
@@ -29,12 +32,14 @@ import java.awt.RenderingHints;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -45,6 +50,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.AbstractAction;
@@ -62,6 +68,7 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.Scrollable;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
@@ -71,26 +78,59 @@ import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import javax.swing.border.EmptyBorder;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import org.glassfish.tyrus.client.ClientManager;
 
 public class frmClient extends JFrame {
     private static final DateTimeFormatter COMMENT_TIME = DateTimeFormatter.ofPattern("HH:mm · dd/MM/yyyy");
     private final String host, token, username;
     private final int port;
-    private final boolean guest;
+    private final boolean guest, admin;
     //GEN-BEGIN:variables
-    private JPanel rootPanel, topBarPanel, contentPanel, centerColumn, pageStack;
-    private JLabel topBarPreview, centerPreview;
-    private JTextArea postPreview;
-    private JButton accountPreview, feedActionPreview;
-    //GEN-END:variables
-    private JPanel feedPanel, composePage;
+    private JPanel rootPanel;
+    private JPanel topBarPanel;
+    private JLabel brandLabel;
+    private JPanel accountPanel;
+    private JLabel accountName;
+    private JButton sessionButton;
+    private JPanel pageStack;
+    private JPanel contentPanel;
+    private JPanel feedHeader;
+    private JPanel feedToolbar;
+    private JPanel feedNavigation;
+    private JLabel feedTitle;
+    private JButton savedButton;
+    private JButton notificationsButton;
+    private JPanel feedExtras;
+    private JPanel composeShortcut;
+    private JLabel composeAvatar;
+    private JButton composeButton;
+    private JPanel feedFeedback;
+    private JTextArea status;
+    private JTextArea loadStatus;
     private JScrollPane feedScroll;
+    private JPanel feedViewport;
+    private JPanel composePage;
+    private JPanel composeHeading;
+    private JButton backButton;
+    private JLabel composeTitle;
+    private JPanel editorCard;
+    private JScrollPane editorScroll;
     private JTextArea composer;
+    private JPanel composePreview;
+    private JPanel composeActions;
+    private JButton attachPhotoButton;
+    private JPanel mediaControls;
+    private JButton removeMediaButton;
     private JLabel composeAttachmentStatus;
-    private JTextArea status, loadStatus, composeStatus;
-    private JButton publishButton, attachPhotoButton;
-    private String imageBase64, imageName;
+    private JButton publishButton;
+    private JTextArea composeStatus;
+    //GEN-END:variables
+    private JPanel feedPanel;
+    private Path draftMedia, editMedia;
+    private List<?> originalMedia = List.of();
+    private boolean removeEditMedia;
+    private Runnable returnToAdmin;
     private Session ws;
     private final Gson gson = new Gson();
     private final List<Preview> imagePreviews = new ArrayList<>();
@@ -98,75 +138,386 @@ public class frmClient extends JFrame {
     private final Map<Long, CommentComposer> replyEditors = new HashMap<>();
     private final Set<Long> expandedComments = new HashSet<>();
     private final Map<Long, LikeControl> likeControls = new HashMap<>();
+    private final Map<Long, RatingControl> ratingControls = new HashMap<>();
     private final Map<Long, CommentThread> commentThreads = new HashMap<>();
     private final Map<Long, Map<Long, Map<?, ?>>> commentsDuringRefresh = new HashMap<>();
+    private final Map<Long, PostView> postViews = new LinkedHashMap<>();
+    private final Map<Long, Map<String, Object>> postsDuringRefresh = new HashMap<>();
     private Timer resizeTimer;
     private Timer feedRefreshTimer;
-    private SwingWorker<List<Map<String, Object>>, Void> feedWorker;
+    private SwingWorker<LoadedFeed, Void> feedWorker;
     private boolean refreshPending;
     private SwingWorker<List<ScaledPreview>, Void> previewWorker;
     private int previewGeneration;
+    private FeedSelection feedSelection = new FeedSelection(FeedMode.ALL, 0, 0);
+    private final JPanel savedPagination = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+    private final JButton previousSaved = ForumTheme.softButton("Trang trước");
+    private final JButton nextSaved = ForumTheme.softButton("Trang sau");
+    private int savedPageSize = 30;
+    private boolean savedHasMore;
+    private Long editingPost;
+    private String originalPostBody;
+    private String newPostDraft;
+    private Timer notificationPoll, notificationDebounce;
+    private boolean notificationCountPending, notificationCountDirty;
+    private NotificationInbox notificationInbox;
 
     public frmClient(String host, int port, String token, String username) {
+        this(host, port, token, username, false);
+    }
+
+    public frmClient(String host, int port, String token, String username, boolean admin) {
         this.host = host;
         this.port = port;
         this.token = token;
         this.username = username;
         this.guest = token == null;
+        this.admin = !guest && admin;
         initComponents();
         installRuntimePanels();
         setLocationRelativeTo(null);
         if (!guest) setExtendedState(getExtendedState() | MAXIMIZED_BOTH);
         addWindowListener(new WindowAdapter() {
-            @Override public void windowClosed(WindowEvent e) { closeEvents(); }
+            @Override public void windowClosed(WindowEvent e) {
+                closeEvents();
+                if (notificationPoll != null) notificationPoll.stop();
+                if (notificationDebounce != null) notificationDebounce.stop();
+                if (notificationInbox != null) notificationInbox.dispose();
+                if (returnToAdmin != null) returnToAdmin.run();
+                SwingUtilities.invokeLater(VideoPlayerDialog::exitIfLastWindowClosed);
+            }
         });
         connectEvents();
         refreshFeed();
     }
 
+    void returnToAdminOnClose(Runnable action) {
+        returnToAdmin = action;
+        sessionButton.setText("Về quản trị");
+    }
+
     //GEN-BEGIN:initComponents
     private void initComponents() {
+        rootPanel = new JPanel();
+        topBarPanel = new JPanel();
+        brandLabel = new JLabel();
+        accountPanel = new JPanel();
+        accountName = new JLabel();
+        sessionButton = new JButton();
+        pageStack = new JPanel();
+        contentPanel = new JPanel();
+        feedHeader = new JPanel();
+        feedToolbar = new JPanel();
+        feedNavigation = new JPanel();
+        feedTitle = new JLabel();
+        savedButton = new JButton();
+        notificationsButton = new JButton();
+        feedExtras = new JPanel();
+        composeShortcut = new JPanel();
+        composeAvatar = new JLabel();
+        composeButton = new JButton();
+        feedFeedback = new JPanel();
+        status = new JTextArea();
+        loadStatus = new JTextArea();
+        feedScroll = new JScrollPane();
+        feedViewport = new JPanel();
+        composePage = new JPanel();
+        composeHeading = new JPanel();
+        backButton = new JButton();
+        composeTitle = new JLabel();
+        editorCard = new JPanel();
+        editorScroll = new JScrollPane();
+        composer = new JTextArea();
+        composePreview = new JPanel();
+        composeActions = new JPanel();
+        attachPhotoButton = new JButton();
+        mediaControls = new JPanel();
+        removeMediaButton = new JButton();
+        composeAttachmentStatus = new JLabel();
+        publishButton = new JButton();
+        composeStatus = new JTextArea();
+
         setTitle("Realtime Forum | Bảng tin");
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         setMinimumSize(new Dimension(420, 480));
-        setSize(960, 760);
 
-        rootPanel = new JPanel(new BorderLayout());
-        rootPanel.setBackground(ForumTheme.CANVAS);
-        topBarPanel = new JPanel(new BorderLayout());
-        topBarPreview = new JLabel("Realtime Forum", SwingConstants.CENTER);
-        topBarPreview.setOpaque(true);
-        topBarPreview.setBackground(ForumTheme.SURFACE);
-        topBarPreview.setForeground(ForumTheme.MUTED);
-        topBarPanel.setPreferredSize(new Dimension(1000, 52));
-        topBarPanel.add(topBarPreview, BorderLayout.CENTER);
-        accountPreview = new JButton("Tài khoản");
-        accountPreview.setEnabled(false);
-        topBarPanel.add(accountPreview, BorderLayout.EAST);
+        composeStatus.setRows(2);
+        composeStatus.setColumns(18);
+        composeStatus.setLineWrap(true);
+        composeStatus.setWrapStyleWord(true);
+        composeStatus.setOpaque(false);
+        composeStatus.setEditable(false);
+        composeStatus.setFocusable(false);
+        composeStatus.setVisible(false);
+        composeStatus.setForeground(new Color(0x425d7e));
+        composeStatus.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
+
+        publishButton.setText("Đăng bài");
+        publishButton.setBackground(new Color(0x1a5bb5));
+        publishButton.setForeground(new Color(0xffffff));
+        publishButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        publishButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0x1a5bb5), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+
+        composeAttachmentStatus.setText("");
+        composeAttachmentStatus.setForeground(new Color(0x425d7e));
+        composeAttachmentStatus.setFont(new Font("Dialog", Font.PLAIN, 13));
+
+        attachPhotoButton.setText("Ảnh / video");
+        attachPhotoButton.setBackground(new Color(0xffffff));
+        attachPhotoButton.setForeground(new Color(0x132c4f));
+        attachPhotoButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        attachPhotoButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+
+        composeActions.setOpaque(false);
+        composeActions.setLayout(new BorderLayout(8, 0));
+        composeActions.add(attachPhotoButton, BorderLayout.WEST);
+        mediaControls.setOpaque(false);
+        mediaControls.setLayout(new BorderLayout(6, 0));
+        removeMediaButton.setText("Gỡ tệp");
+        mediaControls.add(removeMediaButton, BorderLayout.WEST);
+        mediaControls.add(composeAttachmentStatus, BorderLayout.CENTER);
+        composeActions.add(mediaControls, BorderLayout.CENTER);
+        composeActions.add(publishButton, BorderLayout.EAST);
+
+        composer.setRows(3);
+        composer.setColumns(32);
+        composer.setLineWrap(true);
+        composer.setWrapStyleWord(true);
+        composer.setBackground(new Color(0xf1f7ff));
+        composer.setForeground(new Color(0x132c4f));
+        composer.setFont(new Font("Dialog", Font.PLAIN, 14));
+        composer.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+
+        editorScroll.setBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, false));
+        editorScroll.setMinimumSize(new Dimension(0, 150));
+        editorScroll.setPreferredSize(new Dimension(680, 260));
+        editorScroll.setViewportView(composer);
+
+        editorCard.setBackground(new Color(0xffffff));
+        editorCard.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(15, 17, 15, 17)));
+        editorCard.setLayout(new BorderLayout(0, 14));
+        composePreview.setOpaque(false);
+        composePreview.setLayout(new java.awt.GridLayout(1, 0, 10, 0));
+        composePreview.setPreferredSize(new Dimension(0, 172));
+        editorCard.add(composePreview, BorderLayout.NORTH);
+        editorCard.add(editorScroll, BorderLayout.CENTER);
+        editorCard.add(composeActions, BorderLayout.SOUTH);
+
+        composeTitle.setText("Soạn bài");
+        composeTitle.setForeground(new Color(0x132c4f));
+        composeTitle.setFont(new Font("Dialog", Font.BOLD, 22));
+
+        backButton.setText("←  Quay lại bảng tin");
+        backButton.setBackground(new Color(0xffffff));
+        backButton.setForeground(new Color(0x132c4f));
+        backButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        backButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+
+        composeHeading.setOpaque(false);
+        composeHeading.setLayout(new BorderLayout(12, 0));
+        composeHeading.add(backButton, BorderLayout.WEST);
+        composeHeading.add(composeTitle, BorderLayout.CENTER);
+
+        composePage.setBackground(new Color(0xf1f7ff));
+        composePage.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
+        composePage.setLayout(new BorderLayout(0, 14));
+        composePage.add(composeHeading, BorderLayout.NORTH);
+        composePage.add(editorCard, BorderLayout.CENTER);
+        composePage.add(composeStatus, BorderLayout.SOUTH);
+
+        feedViewport.setBackground(new Color(0xf1f7ff));
+        feedViewport.setLayout(new BorderLayout(0, 0));
+
+        feedScroll.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+        feedScroll.setBackground(new Color(0xf1f7ff));
+        feedScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        feedScroll.setViewportView(feedViewport);
+
+        loadStatus.setRows(2);
+        loadStatus.setColumns(18);
+        loadStatus.setLineWrap(true);
+        loadStatus.setWrapStyleWord(true);
+        loadStatus.setOpaque(false);
+        loadStatus.setEditable(false);
+        loadStatus.setFocusable(false);
+        loadStatus.setVisible(false);
+        loadStatus.setForeground(new Color(0x425d7e));
+        loadStatus.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
+
+        status.setRows(2);
+        status.setColumns(18);
+        status.setLineWrap(true);
+        status.setWrapStyleWord(true);
+        status.setOpaque(false);
+        status.setEditable(false);
+        status.setFocusable(false);
+        status.setVisible(false);
+        status.setForeground(new Color(0x425d7e));
+        status.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
+
+        feedFeedback.setOpaque(false);
+        feedFeedback.setLayout(new BorderLayout(0, 0));
+        feedFeedback.add(status, BorderLayout.NORTH);
+        feedFeedback.add(loadStatus, BorderLayout.SOUTH);
+
+        composeButton.setText("Soạn bài");
+        composeButton.setBackground(new Color(0x1a5bb5));
+        composeButton.setForeground(new Color(0xffffff));
+        composeButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        composeButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0x1a5bb5), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+
+        composeAvatar.setText("K");
+        composeAvatar.setForeground(new Color(0x124289));
+        composeAvatar.setFont(new Font("Dialog", Font.BOLD, 13));
+        composeAvatar.setBackground(new Color(0xe2efff));
+        composeAvatar.setOpaque(true);
+        composeAvatar.setHorizontalAlignment(0);
+        composeAvatar.setPreferredSize(new Dimension(38, 38));
+
+        composeShortcut.setBackground(new Color(0xffffff));
+        composeShortcut.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(15, 17, 15, 17)));
+        composeShortcut.setLayout(new BorderLayout(10, 0));
+        composeShortcut.add(composeAvatar, BorderLayout.WEST);
+        composeShortcut.add(composeButton, BorderLayout.CENTER);
+
+        feedExtras.setOpaque(false);
+        feedExtras.setLayout(new BorderLayout(0, 6));
+        feedExtras.add(composeShortcut, BorderLayout.NORTH);
+        feedExtras.add(feedFeedback, BorderLayout.CENTER);
+
+        feedTitle.setText("Bảng tin");
+        feedTitle.setForeground(new Color(0x132c4f));
+        feedTitle.setFont(new Font("Dialog", Font.BOLD, 30));
+
+        feedHeader.setOpaque(false);
+        feedHeader.setLayout(new BorderLayout(0, 12));
+        savedButton.setText("Đã lưu");
+        notificationsButton.setText("Thông báo");
+        savedButton.setBackground(new Color(0xffffff));
+        savedButton.setForeground(new Color(0x132c4f));
+        savedButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        savedButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+        notificationsButton.setBackground(new Color(0xffffff));
+        notificationsButton.setForeground(new Color(0x132c4f));
+        notificationsButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        notificationsButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+        feedNavigation.setOpaque(false);
+        feedNavigation.setLayout(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        feedNavigation.add(savedButton);
+        feedNavigation.add(notificationsButton);
+        feedToolbar.setOpaque(false);
+        feedToolbar.setLayout(new BorderLayout(8, 0));
+        feedToolbar.add(feedTitle, BorderLayout.CENTER);
+        feedToolbar.add(feedNavigation, BorderLayout.EAST);
+        feedHeader.add(feedToolbar, BorderLayout.NORTH);
+        feedHeader.add(feedExtras, BorderLayout.CENTER);
+
+        contentPanel.setBackground(new Color(0xf1f7ff));
+        contentPanel.setBorder(BorderFactory.createEmptyBorder(22, 24, 22, 24));
+        contentPanel.setLayout(new BorderLayout(0, 14));
+        contentPanel.add(feedHeader, BorderLayout.NORTH);
+        contentPanel.add(feedScroll, BorderLayout.CENTER);
+
+        pageStack.setBackground(new Color(0xf1f7ff));
+        pageStack.setLayout(new CardLayout(0, 0));
+        pageStack.add(contentPanel, "feed");
+        pageStack.add(composePage, "compose");
+
+        sessionButton.setText("Đăng xuất");
+        sessionButton.setBackground(new Color(0xffffff));
+        sessionButton.setForeground(new Color(0x132c4f));
+        sessionButton.setFont(new Font("Dialog", Font.BOLD, 13));
+        sessionButton.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(0xcddef3), 1, true), BorderFactory.createEmptyBorder(9, 12, 9, 12)));
+
+        accountName.setText("Tài khoản");
+        accountName.setForeground(new Color(0xe2efff));
+        accountName.setFont(new Font("Dialog", Font.PLAIN, 13));
+
+        accountPanel.setOpaque(false);
+        accountPanel.setLayout(new FlowLayout(2, 8, 0));
+        accountPanel.add(accountName);
+        accountPanel.add(sessionButton);
+
+        brandLabel.setText("Realtime Forum");
+        brandLabel.setForeground(new Color(0xffffff));
+        brandLabel.setFont(new Font("Dialog", Font.BOLD, 18));
+
+        topBarPanel.setBackground(new Color(0x132c4f));
+        topBarPanel.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 18));
+        topBarPanel.setLayout(new BorderLayout(10, 0));
+        topBarPanel.add(brandLabel, BorderLayout.WEST);
+        topBarPanel.add(accountPanel, BorderLayout.EAST);
+
+        rootPanel.setBackground(new Color(0xf1f7ff));
+        rootPanel.setLayout(new BorderLayout(0, 0));
         rootPanel.add(topBarPanel, BorderLayout.NORTH);
-
-        pageStack = new JPanel(new BorderLayout());
-        pageStack.setBackground(ForumTheme.CANVAS);
-        contentPanel = new JPanel(new BorderLayout());
-        contentPanel.setBackground(ForumTheme.CANVAS);
-        contentPanel.setBorder(new EmptyBorder(22, 24, 22, 24));
-
-        centerColumn = new JPanel(new BorderLayout());
-        centerPreview = new JLabel("Bảng tin · Soạn bài · Bài đăng", SwingConstants.CENTER);
-        centerColumn.setPreferredSize(new Dimension(560, 620));
-        centerColumn.add(centerPreview, BorderLayout.NORTH);
-        postPreview = new JTextArea("Bài đăng · Ảnh · Bình luận · Trả lời · Đánh giá");
-        postPreview.setEditable(false);
-        postPreview.setLineWrap(true);
-        postPreview.setWrapStyleWord(true);
-        centerColumn.add(postPreview, BorderLayout.CENTER);
-        feedActionPreview = new JButton("Thích   Bình luận   Đánh giá");
-        feedActionPreview.setEnabled(false);
-        centerColumn.add(feedActionPreview, BorderLayout.SOUTH);
-        contentPanel.add(centerColumn, BorderLayout.CENTER);
-        pageStack.add(contentPanel, BorderLayout.CENTER);
         rootPanel.add(pageStack, BorderLayout.CENTER);
-        setContentPane(rootPanel);
+
+        getContentPane().add(rootPanel, BorderLayout.CENTER);
+        pack();
+    }
+    //GEN-END:initComponents
+
+    private void installRuntimePanels() {
+        setSize(960, 760);
+        accountName.setText(guest ? "Khách" : username);
+        Dimension accountSize = accountName.getPreferredSize();
+        accountName.setPreferredSize(new Dimension(Math.min(110, accountSize.width + 8), accountSize.height));
+        if (!guest) accountName.setToolTipText(username);
+        sessionButton.setText(guest ? "Đăng nhập" : "Đăng xuất");
+        sessionButton.addActionListener(e -> {
+            if (returnToAdmin != null) dispose();
+            else openLogin();
+        });
+        composeShortcut.setVisible(!guest);
+        composeAvatar.setText(ForumTheme.initials(username));
+        composeButton.addActionListener(e -> showComposePage());
+        backButton.addActionListener(e -> {
+            finishEditing();
+            showFeedPage();
+        });
+        attachPhotoButton.addActionListener(e -> chooseMedia());
+        ForumTheme.styleSoftButton(removeMediaButton);
+        removeMediaButton.setVisible(false);
+        removeMediaButton.addActionListener(e -> removeMedia());
+        updateMediaSelection();
+        publishButton.addActionListener(e -> createPost());
+        savedButton.setVisible(!guest);
+        notificationsButton.setVisible(!guest);
+        savedButton.addActionListener(e -> selectFeed(feedSelection.mode() == FeedMode.ALL
+                ? new FeedSelection(FeedMode.SAVED, 0, 0) : new FeedSelection(FeedMode.ALL, 0, 0)));
+        notificationsButton.addActionListener(e -> openNotifications());
+        savedPagination.setOpaque(false);
+        savedPagination.add(previousSaved);
+        savedPagination.add(nextSaved);
+        savedPagination.setVisible(false);
+        contentPanel.add(savedPagination, BorderLayout.SOUTH);
+        previousSaved.addActionListener(e -> selectFeed(new FeedSelection(FeedMode.SAVED,
+                Math.max(0, feedSelection.offset() - savedPageSize), 0)));
+        nextSaved.addActionListener(e -> selectFeed(new FeedSelection(FeedMode.SAVED,
+                feedSelection.offset() + savedPageSize, 0)));
+        if (!guest) {
+            notificationDebounce = new Timer(350, e -> refreshNotificationCount());
+            notificationDebounce.setRepeats(false);
+            notificationPoll = new Timer(30_000, e -> refreshNotificationCount());
+            notificationPoll.setInitialDelay(600);
+            notificationPoll.start();
+        }
+
+        status.getAccessibleContext().setAccessibleName("Thông báo thao tác");
+        loadStatus.getAccessibleContext().setAccessibleName("Trạng thái bảng tin");
+        composeStatus.getAccessibleContext().setAccessibleName("Trạng thái bài viết");
+        composer.getAccessibleContext().setAccessibleName("Nội dung bài viết");
+
+        feedPanel = new FeedPanel();
+        feedPanel.setOpaque(false);
+        feedPanel.setLayout(new BoxLayout(feedPanel, BoxLayout.Y_AXIS));
+        feedScroll.setViewportView(feedPanel);
+        feedScroll.getViewport().setOpaque(false);
+        feedScroll.getVerticalScrollBar().setUnitIncrement(20);
+        feedScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent e) { schedulePreviewFit(); }
+        });
 
         resizeTimer = new Timer(140, e -> {
             updateContentInsets();
@@ -178,136 +529,8 @@ public class frmClient extends JFrame {
         addComponentListener(new ComponentAdapter() {
             @Override public void componentResized(ComponentEvent e) { resizeTimer.restart(); }
         });
-    }
-    //GEN-END:initComponents
-
-    private void installRuntimePanels() {
-        topBarPanel.removeAll();
-        topBarPanel.setPreferredSize(null);
-        topBarPanel.add(buildTopBar(), BorderLayout.CENTER);
-        centerColumn.removeAll();
-        centerColumn.setOpaque(false);
-        centerColumn.add(buildCenterColumn(), BorderLayout.CENTER);
-        composePage = buildComposePage();
+        showFeedPage();
         updateContentInsets();
-    }
-
-    private JPanel buildTopBar() {
-        JPanel bar = new JPanel(new BorderLayout(10, 0));
-        bar.setBackground(ForumTheme.INK);
-        bar.setBorder(new EmptyBorder(10, 18, 10, 18));
-        JLabel brand = ForumTheme.heading("Realtime Forum", 18f);
-        brand.setForeground(Color.WHITE);
-        bar.add(brand, BorderLayout.WEST);
-
-        JPanel account = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        account.setOpaque(false);
-        JLabel accountName = ForumTheme.muted(guest ? "Khách" : username);
-        accountName.setForeground(ForumTheme.ACCENT_SOFT);
-        Dimension accountSize = accountName.getPreferredSize();
-        accountName.setPreferredSize(new Dimension(Math.min(110, accountSize.width + 8), accountSize.height));
-        if (!guest) accountName.setToolTipText(username);
-        account.add(accountName);
-        JButton session = ForumTheme.softButton(guest ? "Đăng nhập" : "Đăng xuất");
-        session.addActionListener(e -> openLogin());
-        account.add(session);
-        bar.add(account, BorderLayout.EAST);
-        return bar;
-    }
-
-    private JPanel buildCenterColumn() {
-        JPanel center = new JPanel(new BorderLayout(0, 14));
-        center.setOpaque(false);
-        JPanel top = new JPanel();
-        top.setOpaque(false);
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        JPanel titleRow = new JPanel(new BorderLayout(8, 0));
-        titleRow.setOpaque(false);
-        titleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        titleRow.add(ForumTheme.heading("Bảng tin", 30f), BorderLayout.CENTER);
-        JButton refresh = ForumTheme.softButton("Làm mới");
-        refresh.addActionListener(e -> refreshFeed());
-        titleRow.add(refresh, BorderLayout.EAST);
-        top.add(titleRow);
-        top.add(Box.createVerticalStrut(12));
-        if (!guest) {
-            JPanel composeCard = ForumTheme.card();
-            composeCard.setLayout(new BorderLayout(10, 0));
-            composeCard.setAlignmentX(Component.LEFT_ALIGNMENT);
-            composeCard.add(ForumTheme.avatar(username, 38), BorderLayout.WEST);
-            JButton compose = ForumTheme.primaryButton("Soạn bài");
-            compose.addActionListener(e -> showComposePage());
-            composeCard.add(compose, BorderLayout.CENTER);
-            top.add(composeCard);
-            top.add(Box.createVerticalStrut(10));
-        }
-        status = statusArea("Thông báo thao tác");
-        loadStatus = statusArea("Trạng thái bảng tin");
-        top.add(status);
-        top.add(loadStatus);
-        center.add(top, BorderLayout.NORTH);
-
-        feedPanel = new FeedPanel();
-        feedPanel.setOpaque(false);
-        feedPanel.setLayout(new BoxLayout(feedPanel, BoxLayout.Y_AXIS));
-        feedScroll = new JScrollPane(feedPanel);
-        feedScroll.setBorder(BorderFactory.createEmptyBorder());
-        feedScroll.setOpaque(false);
-        feedScroll.getViewport().setOpaque(false);
-        feedScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        feedScroll.getVerticalScrollBar().setUnitIncrement(20);
-        feedScroll.getViewport().addComponentListener(new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent e) { schedulePreviewFit(); }
-        });
-        center.add(feedScroll, BorderLayout.CENTER);
-        return center;
-    }
-
-    private JPanel buildComposePage() {
-        JPanel page = new JPanel(new BorderLayout(0, 14));
-        page.setBackground(ForumTheme.CANVAS);
-        page.setBorder(new EmptyBorder(18, 24, 22, 24));
-
-        JPanel heading = new JPanel(new BorderLayout(12, 0));
-        heading.setOpaque(false);
-        JButton back = ForumTheme.softButton("←  Quay lại bảng tin");
-        back.addActionListener(e -> showFeedPage());
-        heading.add(back, BorderLayout.WEST);
-        heading.add(ForumTheme.heading("Soạn bài", 22f), BorderLayout.CENTER);
-        page.add(heading, BorderLayout.NORTH);
-
-        JPanel card = ForumTheme.card();
-        card.setLayout(new BorderLayout(12, 14));
-        composer = new JTextArea(3, 32);
-        composer.setLineWrap(true);
-        composer.setWrapStyleWord(true);
-        composer.setFont(composer.getFont().deriveFont(14f));
-        composer.setForeground(ForumTheme.INK);
-        composer.setBackground(ForumTheme.CANVAS);
-        composer.setBorder(new EmptyBorder(10, 12, 10, 12));
-        composer.setToolTipText("Nội dung bài viết; có thể xuống dòng và dùng emoji");
-        composer.getAccessibleContext().setAccessibleName("Nội dung bài viết");
-        JScrollPane inputScroll = new JScrollPane(composer);
-        inputScroll.setBorder(BorderFactory.createLineBorder(ForumTheme.LINE));
-        inputScroll.setMinimumSize(new Dimension(0, 150));
-        inputScroll.setPreferredSize(new Dimension(680, 260));
-        card.add(inputScroll, BorderLayout.CENTER);
-
-        JPanel actions = new JPanel(new BorderLayout(8, 0));
-        actions.setOpaque(false);
-        attachPhotoButton = ForumTheme.softButton("Đính kèm ảnh");
-        composeAttachmentStatus = ForumTheme.muted("");
-        actions.add(attachPhotoButton, BorderLayout.WEST);
-        actions.add(composeAttachmentStatus, BorderLayout.CENTER);
-        publishButton = ForumTheme.primaryButton("Đăng bài");
-        actions.add(publishButton, BorderLayout.EAST);
-        card.add(actions, BorderLayout.SOUTH);
-        page.add(card, BorderLayout.CENTER);
-        composeStatus = statusArea("Trạng thái bài viết");
-        page.add(composeStatus, BorderLayout.SOUTH);
-        attachPhotoButton.addActionListener(e -> chooseImage());
-        publishButton.addActionListener(e -> createPost());
-        return page;
     }
 
     private void updateContentInsets() {
@@ -321,19 +544,57 @@ public class frmClient extends JFrame {
     private void showComposePage() {
         if (guest) { openLogin(); return; }
         composeStatus.setVisible(false);
-        pageStack.removeAll();
-        pageStack.add(composePage, BorderLayout.CENTER);
-        pageStack.revalidate();
-        pageStack.repaint();
+        ((CardLayout) pageStack.getLayout()).show(pageStack, "compose");
         SwingUtilities.invokeLater(() -> composer.requestFocusInWindow());
     }
 
     private void showFeedPage() {
-        pageStack.removeAll();
-        pageStack.add(contentPanel, BorderLayout.CENTER);
-        pageStack.revalidate();
-        pageStack.repaint();
+        ((CardLayout) pageStack.getLayout()).show(pageStack, "feed");
+    }
+
+    private void selectFeed(FeedSelection selection) {
+        if (!backButton.isEnabled()) return;
+        finishEditing();
+        feedSelection = selection;
+        feedTitle.setText(switch (selection.mode()) {
+            case ALL -> "Bảng tin";
+            case SAVED -> "Bài đã lưu";
+            case SINGLE -> "Bài #" + selection.postId();
+        });
+        savedButton.setText(selection.mode() == FeedMode.ALL ? "Đã lưu" : "Bảng tin");
+        composeShortcut.setVisible(!guest && selection.mode() == FeedMode.ALL);
+        savedPagination.setVisible(false);
+        showFeedPage();
         feedScroll.getVerticalScrollBar().setValue(0);
+        refreshFeed();
+    }
+
+    private void beginEditing(long id, String body, List<?> attachments) {
+        editingPost = id;
+        originalPostBody = body;
+        newPostDraft = composer.getText();
+        composer.setText(body);
+        composeTitle.setText("Chỉnh sửa bài");
+        publishButton.setText("Lưu thay đổi");
+        originalMedia = attachments;
+        editMedia = null;
+        removeEditMedia = false;
+        updateMediaSelection();
+        showComposePage();
+    }
+
+    private void finishEditing() {
+        if (editingPost == null) return;
+        composer.setText(newPostDraft);
+        editingPost = null;
+        originalPostBody = null;
+        newPostDraft = null;
+        composeTitle.setText("Soạn bài");
+        publishButton.setText("Đăng bài");
+        originalMedia = List.of();
+        editMedia = null;
+        removeEditMedia = false;
+        updateMediaSelection();
     }
 
     private Response call(String command, Map<String, Object> data) throws Exception {
@@ -342,64 +603,195 @@ public class frmClient extends JFrame {
         }
     }
 
-    private void chooseImage() {
+    private void chooseMedia() {
         JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Chọn ảnh đính kèm (tối đa 5 MiB)");
+        chooser.setDialogTitle("Chọn ảnh hoặc video MP4 (tối đa 5 MiB)");
+        chooser.setAcceptAllFileFilterUsed(false);
+        chooser.setFileFilter(new FileNameExtensionFilter("Ảnh JPEG, PNG, GIF và video MP4", "jpg", "jpeg", "png", "gif", "mp4"));
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
         try {
-            var file = chooser.getSelectedFile();
-            byte[] bytes = Files.readAllBytes(file.toPath());
-            if (bytes.length > 5 * 1024 * 1024) throw new IllegalArgumentException("Ảnh tối đa 5 MiB.");
-            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (image == null) throw new IllegalArgumentException("Chỉ nhận ảnh JPEG, PNG hoặc GIF hợp lệ.");
-            imageBase64 = Base64.getEncoder().encodeToString(bytes);
-            imageName = file.getName();
-            composeAttachmentStatus.setText(imageName);
-            composeAttachmentStatus.setToolTipText(imageName);
+            Path file = chooser.getSelectedFile().toPath();
+            long size = Files.size(file);
+            if (size == 0 || size > 5 * 1024 * 1024) throw new IllegalArgumentException("Tệp phải có dữ liệu và tối đa 5 MiB.");
+            if (editingPost == null) draftMedia = file;
+            else {
+                editMedia = file;
+                removeEditMedia = false;
+            }
+            updateMediaSelection();
+            setStatus(composeStatus, "", false);
         } catch (Exception ex) {
-            composeAttachmentStatus.setText(ex.getMessage() == null ? "Không đọc được ảnh." : ex.getMessage());
-            composeAttachmentStatus.setToolTipText(composeAttachmentStatus.getText());
+            setStatus(composeStatus, message(ex), true);
         }
     }
 
-    private Map<String, Object> content() {
-        Map<String, Object> data = new HashMap<>();
-        data.put("body", composer.getText());
-        if (imageBase64 != null) {
-            data.put("imageBase64", imageBase64);
-            data.put("originalName", imageName);
-        }
-        return data;
+    private void removeMedia() {
+        if (editingPost == null) draftMedia = null;
+        else if (editMedia != null) editMedia = null;
+        else removeEditMedia = !removeEditMedia;
+        updateMediaSelection();
     }
 
-    private void createPost() {
-        if (composer.getText().trim().isEmpty() && imageBase64 == null) {
-            setStatus("Nhập nội dung hoặc chọn ảnh trước.", true);
+    private void updateMediaSelection() {
+        boolean editing = editingPost != null;
+        Path file = editing ? editMedia : draftMedia;
+        boolean hasOriginal = editing && !originalMedia.isEmpty();
+        String label = "";
+        if (file != null) label = file.getFileName().toString();
+        else if (hasOriginal && removeEditMedia) label = "Sẽ gỡ tệp khi lưu";
+        else if (hasOriginal) {
+            label = originalMedia.size() == 1 && originalMedia.get(0) instanceof Map<?, ?> entry
+                    ? String.valueOf(entry.get("name")) : originalMedia.size() + " tệp hiện tại";
+        }
+        attachPhotoButton.setText(file != null || hasOriginal ? "Thay tệp" : "Ảnh / video");
+        removeMediaButton.setText(removeEditMedia ? "Hoàn tác" : file != null && hasOriginal ? "Bỏ chọn" : "Gỡ tệp");
+        removeMediaButton.setVisible(file != null || hasOriginal);
+        composeAttachmentStatus.setText(label);
+        composeAttachmentStatus.setToolTipText(label.isEmpty() ? null : label);
+        updateComposePreview(file);
+    }
+
+    private void updateComposePreview(Path replacement) {
+        composePreview.removeAll();
+        String currentTitle = removeEditMedia ? "Sẽ gỡ khi lưu"
+                : replacement != null ? "Sẽ thay khi lưu" : "Tệp hiện tại";
+        for (Object item : originalMedia) {
+            if (item instanceof Map<?, ?> file && file.get("id") instanceof Number id) {
+                String name = String.valueOf(file.get("name"));
+                addComposePreview(currentTitle, name, "video/mp4".equals(file.get("mime")), id.longValue(), null);
+            }
+        }
+        if (replacement != null) {
+            String name = replacement.getFileName().toString();
+            addComposePreview(editingPost == null ? "Tệp đính kèm" : "Tệp mới", name,
+                    name.toLowerCase(Locale.ROOT).endsWith(".mp4"), null, replacement);
+        }
+        composePreview.setVisible(composePreview.getComponentCount() > 0);
+        composePreview.revalidate();
+        composePreview.repaint();
+    }
+
+    private void addComposePreview(String title, String name, boolean video, Long id, Path path) {
+        JPanel preview = ForumTheme.card();
+        preview.setLayout(new BorderLayout(0, 5));
+        preview.setBorder(new EmptyBorder(8, 10, 8, 10));
+        preview.add(ForumTheme.heading(title, 13f), BorderLayout.NORTH);
+        JLabel filename = ForumTheme.muted(name);
+        filename.setToolTipText(name);
+        preview.add(filename, BorderLayout.SOUTH);
+        JButton open = ForumTheme.softButton(video ? "▶  Phát video" : "Đang tải ảnh…");
+        open.getAccessibleContext().setAccessibleName((video ? "Phát video " : "Xem ảnh ") + name);
+        preview.add(open, BorderLayout.CENTER);
+        composePreview.add(preview);
+
+        if (video) {
+            open.addActionListener(e -> openVideo(id, path, open, composeStatus));
             return;
         }
-        Map<String, Object> postData = content();
+        open.setEnabled(false);
+        new SwingWorker<ComposeImage, Void>() {
+            @Override protected ComposeImage doInBackground() throws Exception {
+                try (var stream = path == null ? new ByteArrayInputStream(downloadAttachment(id, "imageBase64"))
+                        : Files.newInputStream(path);
+                     var input = new javax.imageio.stream.MemoryCacheImageInputStream(stream)) {
+                    var readers = ImageIO.getImageReaders(input);
+                    if (!readers.hasNext()) throw new IllegalArgumentException("Tệp ảnh không hợp lệ.");
+                    var reader = readers.next();
+                    try {
+                        reader.setInput(input, true, true);
+                        int step = Math.max(1, (int) Math.ceil(Math.max(reader.getWidth(0), reader.getHeight(0)) / 1400.0));
+                        var params = reader.getDefaultReadParam();
+                        params.setSourceSubsampling(step, step, 0, 0);
+                        BufferedImage image = reader.read(0, params);
+                        return new ComposeImage(image, scaleImage(image, 144, 90));
+                    } finally {
+                        reader.dispose();
+                    }
+                }
+            }
+
+            @Override protected void done() {
+                if (!SwingUtilities.isDescendingFrom(open, composePreview)) return;
+                try {
+                    ComposeImage images = get();
+                    open.setText("");
+                    open.setIcon(new ImageIcon(images.thumbnail()));
+                    open.setEnabled(true);
+                    open.addActionListener(e -> showImage(images.zoom(), name));
+                } catch (Exception error) {
+                    open.setText("Không xem được ảnh");
+                    open.setToolTipText(message(error));
+                }
+            }
+        }.execute();
+    }
+
+    private record ComposeImage(BufferedImage zoom, BufferedImage thumbnail) { }
+
+    private void createPost() {
+        boolean editing = editingPost != null;
+        Path media = editing ? editMedia : draftMedia;
+        if (composer.getText().isBlank() && media == null && (!editing || removeEditMedia || originalMedia.isEmpty())) {
+            setStatus("Nhập nội dung hoặc chọn ảnh, video.", true);
+            return;
+        }
+        Map<String, Object> postData = new HashMap<>();
+        postData.put("body", composer.getText());
+        if (editing) {
+            postData.put("postId", editingPost);
+            postData.put("originalBody", originalPostBody);
+            postData.put("mediaAction", media != null ? "REPLACE" : removeEditMedia ? "REMOVE" : "KEEP");
+            postData.put("originalAttachments", originalMedia.stream()
+                    .map(file -> ((Map<?, ?>) file).get("id")).toList());
+        }
 
         composer.setEnabled(false);
         attachPhotoButton.setEnabled(false);
+        removeMediaButton.setEnabled(false);
         publishButton.setEnabled(false);
-        setStatus("Đang đăng bài...", false);
+        backButton.setEnabled(false);
+        setStatus(editing ? "Đang lưu thay đổi…" : "Đang đăng bài…", false);
         new SwingWorker<Response, Void>() {
-            @Override protected Response doInBackground() throws Exception { return call("POST", postData); }
+            @Override protected Response doInBackground() throws Exception {
+                if (media != null) {
+                    byte[] bytes;
+                    try (var input = Files.newInputStream(media)) {
+                        bytes = input.readNBytes(5 * 1024 * 1024 + 1);
+                    }
+                    if (bytes.length == 0 || bytes.length > 5 * 1024 * 1024) {
+                        throw new IllegalArgumentException("Tệp phải có dữ liệu và tối đa 5 MiB.");
+                    }
+                    postData.put("mediaBase64", Base64.getEncoder().encodeToString(bytes));
+                    postData.put("originalName", media.getFileName().toString());
+                }
+                return call(editing ? "EDIT_POST" : "POST", postData);
+            }
             @Override protected void done() {
                 composer.setEnabled(true);
                 attachPhotoButton.setEnabled(true);
+                removeMediaButton.setEnabled(true);
                 publishButton.setEnabled(true);
+                backButton.setEnabled(true);
                 try {
                     Response response = get();
                     if (!response.ok) throw new IllegalArgumentException(response.message);
+                    if (editing) {
+                        if (response.data instanceof Map<?, ?> changed) applyPostEdit(changed);
+                        finishEditing();
+                        showFeedPage();
+                        setStatus("Đã lưu thay đổi.", false);
+                        return;
+                    }
                     composer.setText("");
-                    imageBase64 = null;
-                    imageName = null;
-                    composeAttachmentStatus.setText("");
-                    composeAttachmentStatus.setToolTipText(null);
+                    draftMedia = null;
+                    updateMediaSelection();
+                    if (feedSelection.mode() != FeedMode.ALL) selectFeed(new FeedSelection(FeedMode.ALL, 0, 0));
+                    else {
+                        showFeedPage();
+                        feedScroll.getVerticalScrollBar().setValue(0);
+                        refreshFeed();
+                    }
                     setStatus("Bài viết đã được đăng.", false);
-                    showFeedPage();
-                    refreshFeed();
                 } catch (Exception ex) { setStatus(message(ex), true); }
             }
         }.execute();
@@ -416,12 +808,21 @@ public class frmClient extends JFrame {
             return;
         }
         int previousScroll = feedScroll.getVerticalScrollBar().getValue();
-        if (feedPanel.getComponentCount() == 0) setStatus(loadStatus, "Đang tải bảng tin…", false);
-        feedWorker = new SwingWorker<List<Map<String, Object>>, Void>() {
-            @Override protected List<Map<String, Object>> doInBackground() throws Exception {
-                Response response = call("LIST", Map.of());
+        FeedSelection requested = feedSelection;
+        if (feedPanel.getComponentCount() == 0 || feedSelection.mode() != FeedMode.ALL) {
+            setStatus(loadStatus, "Đang tải bài viết…", false);
+        }
+        feedWorker = new SwingWorker<>() {
+            @Override protected LoadedFeed doInBackground() throws Exception {
+                Response response = switch (requested.mode()) {
+                    case ALL -> call("LIST", Map.of());
+                    case SAVED -> call("LIST_SAVED", Map.of("offset", requested.offset()));
+                    case SINGLE -> call("GET_POST", Map.of("postId", requested.postId()));
+                };
                 if (!response.ok) throw new IllegalArgumentException(response.message);
-                List<Map<String, Object>> posts = (List<Map<String, Object>>) response.data;
+                Map<?, ?> page = requested.mode() == FeedMode.SAVED ? (Map<?, ?>) response.data : Map.of();
+                List<Map<String, Object>> posts = (List<Map<String, Object>>)
+                        (requested.mode() == FeedMode.SAVED ? page.get("posts") : response.data);
                 for (Map<String, Object> post : posts) {
                     long postId = ((Number) post.get("id")).longValue();
                     Response comments = call("COMMENTS", Map.of("postId", postId));
@@ -429,17 +830,27 @@ public class frmClient extends JFrame {
                     if (comments.ok) post.put("_comments", comments.data);
                     post.put("_attachments", attachments.ok ? attachments.data : List.of());
                 }
-                return posts;
+                return new LoadedFeed(posts, Boolean.TRUE.equals(page.get("hasMore")),
+                        page.get("pageSize") instanceof Number size ? size.intValue() : 30);
             }
             @Override protected void done() {
                 try {
-                    List<Map<String, Object>> posts = get();
-                    render(posts, previousScroll);
-                    setStatus(loadStatus, "", false);
+                    LoadedFeed result = get();
+                    if (feedSelection.equals(requested)) {
+                        savedHasMore = result.hasMore();
+                        savedPageSize = result.pageSize();
+                        if (requested.mode() == FeedMode.SAVED && requested.offset() > 0 && result.posts().isEmpty()) {
+                            selectFeed(new FeedSelection(FeedMode.SAVED, Math.max(0, requested.offset() - savedPageSize), 0));
+                        } else {
+                            render(result.posts(), previousScroll);
+                            setStatus(loadStatus, "", false);
+                        }
+                    }
                 } catch (Exception ex) {
-                    setStatus(loadStatus, message(ex), true);
+                    if (feedSelection.equals(requested)) setStatus(loadStatus, message(ex), true);
                 } finally {
                     commentsDuringRefresh.clear();
+                    postsDuringRefresh.clear();
                     feedWorker = null;
                     if (refreshPending) {
                         refreshPending = false;
@@ -458,17 +869,30 @@ public class frmClient extends JFrame {
         feedPanel.removeAll();
         imagePreviews.clear();
         commentThreads.clear();
+        postViews.clear();
         List<Long> visiblePosts = posts.stream().map(post -> ((Number) post.get("id")).longValue()).toList();
         expandedComments.retainAll(visiblePosts);
         replyEditors.values().removeIf(editor -> !visiblePosts.contains(editor.postId));
         likeControls.keySet().retainAll(visiblePosts);
-        if (posts.isEmpty()) showEmpty("Chưa có bài viết nào.");
-        for (Map<String, Object> post : posts) {
+        ratingControls.keySet().retainAll(visiblePosts);
+        if (posts.isEmpty()) showEmpty(switch (feedSelection.mode()) {
+            case ALL -> "Chưa có bài viết nào.";
+            case SAVED -> "Chưa có bài viết đã lưu.";
+            case SINGLE -> "Bài viết không còn hiển thị.";
+        });
+        for (Map<String, Object> snapshot : posts) {
+            Map<String, Object> post = new LinkedHashMap<>(snapshot);
+            Map<String, Object> changes = postsDuringRefresh.get(((Number) post.get("id")).longValue());
+            if (changes != null) post.putAll(changes);
             JPanel card = postCard(post);
             card.setAlignmentX(Component.CENTER_ALIGNMENT);
             feedPanel.add(card);
-            feedPanel.add(Box.createVerticalStrut(14));
         }
+        reorderPinnedPosts();
+        savedPagination.setVisible(feedSelection.mode() == FeedMode.SAVED
+                && (feedSelection.offset() > 0 || savedHasMore));
+        previousSaved.setEnabled(feedSelection.offset() > 0);
+        nextSaved.setEnabled(savedHasMore);
         feedPanel.revalidate();
         feedPanel.repaint();
         SwingUtilities.invokeLater(() -> {
@@ -510,6 +934,9 @@ public class frmClient extends JFrame {
         JLabel created = ForumTheme.muted(String.valueOf(post.get("created")));
         created.setMaximumSize(new Dimension(Integer.MAX_VALUE, created.getPreferredSize().height));
         authorInfo.add(created);
+        JLabel markers = ForumTheme.muted("");
+        markers.setForeground(ForumTheme.ACCENT_DARK);
+        authorInfo.add(markers);
         authorBlock.add(authorInfo, BorderLayout.CENTER);
         head.add(authorBlock, BorderLayout.CENTER);
 
@@ -518,10 +945,41 @@ public class frmClient extends JFrame {
         JMenuItem share = new JMenuItem("Sao chép mã bài viết");
         share.addActionListener(e -> copyReference(id));
         postMenu.add(share);
-        if (!guest && username.equals(authorName)) {
-            JMenuItem delete = new JMenuItem("Xóa bài");
-            delete.addActionListener(e -> confirmDeletePost(id));
-            postMenu.add(delete);
+        JMenuItem save = new JMenuItem();
+        JMenuItem pin = new JMenuItem();
+        if (!guest) {
+            save.addActionListener(e -> {
+                boolean saved = !Boolean.TRUE.equals(post.get("saved"));
+                runAction("SAVE_POST", Map.of("postId", id, "saved", saved), response -> {
+                    updatePost(id, Map.of("saved", saved));
+                    if (!saved && feedSelection.mode() == FeedMode.SAVED) refreshFeed();
+                    setStatus(saved ? "Đã lưu bài viết." : "Đã bỏ lưu bài viết.", false);
+                });
+            });
+            postMenu.add(save);
+            JMenuItem report = new JMenuItem("Báo cáo bài viết");
+            report.addActionListener(e -> reportPost(id));
+            postMenu.add(report);
+            boolean owned = post.containsKey("owned") ? Boolean.TRUE.equals(post.get("owned")) : username.equals(authorName);
+            if (owned) {
+                JMenuItem edit = new JMenuItem("Chỉnh sửa bài viết");
+                edit.addActionListener(e -> beginEditing(id, String.valueOf(post.get("body")), mediaFiles(post)));
+                postMenu.add(edit);
+            }
+            if (admin) {
+                pin.addActionListener(e -> runAction("PIN_POST",
+                        Map.of("postId", id, "pinned", !hasTime(post, "pinnedAt")), response -> {
+                            if (response.data instanceof Map<?, ?> changed) applyPostPin(changed);
+                            boolean pinned = response.data instanceof Map<?, ?> data && Boolean.TRUE.equals(data.get("pinned"));
+                            setStatus(pinned ? "Đã ghim bài viết." : "Đã bỏ ghim bài viết.", false);
+                        }));
+                postMenu.add(pin);
+            }
+            if (owned || admin) {
+                JMenuItem delete = new JMenuItem("Xóa bài");
+                delete.addActionListener(e -> confirmDeletePost(id));
+                postMenu.add(delete);
+            }
         }
         options.addActionListener(e -> postMenu.show(options,
                 options.getWidth() - postMenu.getPreferredSize().width, options.getHeight()));
@@ -535,34 +993,27 @@ public class frmClient extends JFrame {
         body.setBorder(new EmptyBorder(12, 2, 12, 2));
         body.setAlignmentX(Component.LEFT_ALIGNMENT);
         addCardRow(card, body);
-        addAttachments(card, post);
+        JPanel media = new JPanel();
+        media.setLayout(new BoxLayout(media, BoxLayout.Y_AXIS));
+        media.setOpaque(false);
+        addCardRow(card, media);
+        addAttachments(media, post);
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
         actions.setOpaque(false);
         LikeControl like = likeControls.computeIfAbsent(id, LikeControl::new);
         CommentThread thread = new CommentThread(id, post);
         commentThreads.put(id, thread);
-        double average = ((Number) post.get("average")).doubleValue();
-        JButton rate = ForumTheme.softButton(average > 0
-                ? "★ " + String.format(Locale.ROOT, "%.1f", average) : "Đánh giá");
-        rate.getAccessibleContext().setAccessibleName("Đánh giá bài viết");
-        rate.setToolTipText(guest ? "Đăng nhập để đánh giá bài viết." : "Chọn từ 1 đến 5 sao.");
-        rate.setEnabled(!guest);
-        JPopupMenu stars = new JPopupMenu();
-        for (int value = 1; value <= 5; value++) {
-            int score = value;
-            JMenuItem item = new JMenuItem(value + " sao");
-            item.addActionListener(e -> runAction("RATE", Map.of("postId", id, "stars", score), this::refreshFeed));
-            stars.add(item);
-        }
-        rate.addActionListener(e -> stars.show(rate, 0, rate.getHeight()));
+        RatingControl rating = ratingControls.computeIfAbsent(id, RatingControl::new);
+        rating.bind(post);
         actions.add(like.bind(post));
         actions.add(thread.toggle);
-        actions.add(rate);
+        actions.add(rating.button);
         actions.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 0, 0, ForumTheme.LINE), new EmptyBorder(10, 0, 0, 0)));
         actions.setAlignmentX(Component.LEFT_ALIGNMENT);
         addCardRow(card, actions);
+        if (!guest) addCardRow(card, rating.panel);
 
         JPanel discussion = new JPanel(new BorderLayout(0, 8));
         discussion.setOpaque(false);
@@ -579,7 +1030,89 @@ public class frmClient extends JFrame {
             card.revalidate();
             card.repaint();
         });
-        return card;
+        JPanel row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        row.setBorder(new EmptyBorder(0, 0, 14, 0));
+        row.add(card, BorderLayout.CENTER);
+        PostView view = new PostView(post, row, body, markers, save, pin, media);
+        postViews.put(id, view);
+        updatePostMarkers(view);
+        return row;
+    }
+
+    private boolean hasTime(Map<String, Object> post, String key) {
+        return post.get(key) instanceof String time && !time.isBlank();
+    }
+
+    private void updatePostMarkers(PostView view) {
+        boolean pinned = hasTime(view.post(), "pinnedAt");
+        boolean edited = hasTime(view.post(), "editedAt");
+        view.markers().setText(pinned ? (edited ? "Đã ghim · Đã chỉnh sửa" : "Đã ghim") : "Đã chỉnh sửa");
+        view.markers().setVisible(pinned || edited);
+        view.save().setText(Boolean.TRUE.equals(view.post().get("saved")) ? "Bỏ lưu bài viết" : "Lưu bài viết");
+        view.pin().setText(pinned ? "Bỏ ghim bài viết" : "Ghim bài viết");
+    }
+
+    private void updatePost(long id, Map<String, Object> changes) {
+        if (feedWorker != null) postsDuringRefresh.computeIfAbsent(id, ignored -> new HashMap<>()).putAll(changes);
+        PostView view = postViews.get(id);
+        if (view == null) return;
+        List<?> oldMedia = mediaFiles(view.post());
+        view.post().putAll(changes);
+        if (changes.get("body") instanceof String body && !body.equals(view.body().getText())) view.body().setText(body);
+        if (!oldMedia.equals(mediaFiles(view.post()))) addAttachments(view.media(), view.post());
+        updatePostMarkers(view);
+    }
+
+    private void applyPostEdit(Map<?, ?> data) {
+        if (data.get("postId") instanceof Number id && data.get("body") instanceof String body) {
+            Map<String, Object> changes = new HashMap<>();
+            changes.put("body", body);
+            if (data.get("editedAt") instanceof String time) changes.put("editedAt", time);
+            if (data.get("attachments") instanceof List<?> files) changes.put("_attachments", files);
+            updatePost(id.longValue(), changes);
+        }
+    }
+
+    private void applyPostPin(Map<?, ?> data) {
+        if (!(data.get("postId") instanceof Number id)) return;
+        String time = data.get("pinnedAt") instanceof String pinnedAt ? pinnedAt : "";
+        updatePost(id.longValue(), Map.of("pinnedAt", time));
+        if (feedSelection.mode() != FeedMode.ALL) return;
+        if (!time.isEmpty() && !postViews.containsKey(id.longValue())) refreshFeed();
+        else reorderPinnedPosts();
+    }
+
+    private void reorderPinnedPosts() {
+        if (feedSelection.mode() != FeedMode.ALL) return;
+        Comparator<PostView> order = Comparator
+                .comparing((PostView view) -> String.valueOf(view.post().getOrDefault("pinnedAt", "")))
+                .thenComparing(view -> String.valueOf(view.post().get("created")))
+                .thenComparingLong(view -> ((Number) view.post().get("id")).longValue()).reversed();
+        List<PostView> ordered = postViews.values().stream().sorted(order).toList();
+        for (int i = 0; i < ordered.size(); i++) {
+            JPanel row = ordered.get(i).row();
+            if (feedPanel.getComponentZOrder(row) != i) feedPanel.setComponentZOrder(row, i);
+        }
+        feedPanel.revalidate();
+        feedPanel.repaint();
+    }
+
+    private void reportPost(long id) {
+        JTextArea reason = new JTextArea(4, 28);
+        reason.setLineWrap(true);
+        reason.setWrapStyleWord(true);
+        reason.getAccessibleContext().setAccessibleName("Lý do báo cáo");
+        JComponent[] form = { new JLabel("Lý do báo cáo bài #" + id), new JScrollPane(reason) };
+        while (JOptionPane.showConfirmDialog(this, form, "Báo cáo bài viết", JOptionPane.OK_CANCEL_OPTION)
+                == JOptionPane.OK_OPTION) {
+            String text = reason.getText().trim();
+            if (!text.isEmpty() && text.length() <= 500) {
+                runAction("REPORT_POST", Map.of("postId", id, "reason", text), () -> { });
+                return;
+            }
+            JOptionPane.showMessageDialog(this, "Lý do báo cáo cần từ 1 đến 500 ký tự.");
+        }
     }
 
     private final class CommentThread {
@@ -931,12 +1464,24 @@ public class frmClient extends JFrame {
 
     private record CommentRequest(long postId, Long parentId, String body) { }
 
+    private List<?> mediaFiles(Map<String, Object> post) {
+        return post.get("_attachments") instanceof List<?> files ? files : List.of();
+    }
+
     private void addAttachments(JPanel card, Map<String, Object> post) {
-        Object value = post.get("_attachments");
-        if (!(value instanceof List<?> files) || files.isEmpty()) return;
-        for (Object item : files) {
+        imagePreviews.removeIf(preview -> preview.button.getParent() == card);
+        card.removeAll();
+        for (Object item : mediaFiles(post)) {
             Map<String, Object> file = (Map<String, Object>) item;
             long id = ((Number) file.get("id")).longValue();
+            if ("video/mp4".equals(file.get("mime"))) {
+                JButton play = ForumTheme.softButton("▶  Phát video");
+                play.setToolTipText(String.valueOf(file.get("name")));
+                play.addActionListener(e -> openVideo(id, null, play, status));
+                addCardRow(card, play);
+                addCardRow(card, Box.createVerticalStrut(5));
+                continue;
+            }
             JButton preview = new JButton("Đang tải ảnh đính kèm...");
             preview.setToolTipText(String.valueOf(file.get("name")) + " · mở ảnh lớn");
             preview.setHorizontalAlignment(SwingConstants.CENTER);
@@ -949,6 +1494,54 @@ public class frmClient extends JFrame {
             addCardRow(card, Box.createVerticalStrut(5));
             loadAttachmentPreview(preview, id);
         }
+        card.revalidate();
+        card.repaint();
+    }
+
+    private byte[] downloadAttachment(long id, String payload) throws Exception {
+        Response response = call("GET_ATTACHMENT", Map.of("id", id));
+        if (!response.ok) throw new IllegalArgumentException(response.message);
+        if (!(response.data instanceof Map<?, ?> data) || !(data.get(payload) instanceof String encoded)
+                || ("mediaBase64".equals(payload) && !"video/mp4".equals(data.get("mime")))) {
+            throw new IllegalArgumentException("Tệp đính kèm không hợp lệ.");
+        }
+        return Base64.getDecoder().decode(encoded);
+    }
+
+    private void openVideo(Long id, Path local, JButton button, JTextArea feedback) {
+        button.setEnabled(false);
+        new SwingWorker<Path, Void>() {
+            @Override protected Path doInBackground() throws Exception {
+                if (local != null) return local;
+                byte[] bytes = downloadAttachment(id, "mediaBase64");
+                Path file = Files.createTempFile("forum-video-", ".mp4");
+                try {
+                    Files.write(file, bytes);
+                    return file;
+                } catch (java.io.IOException error) {
+                    VideoPlayerDialog.deleteTemporary(file);
+                    throw error;
+                }
+            }
+
+            @Override protected void done() {
+                Path file = null;
+                try {
+                    file = get();
+                    if (isDisplayable() && SwingUtilities.isDescendingFrom(button, rootPanel)) {
+                        VideoPlayerDialog.play(frmClient.this, file, local == null);
+                        file = null;
+                    }
+                } catch (Exception | LinkageError error) {
+                    if (SwingUtilities.isDescendingFrom(button, rootPanel)) {
+                        setStatus(feedback, "Không mở được video. " + message(error), true);
+                    }
+                } finally {
+                    button.setEnabled(true);
+                    if (file != null && local == null) VideoPlayerDialog.deleteTemporary(file);
+                }
+            }
+        }.execute();
     }
 
     private static JTextArea wrappingText(String content) {
@@ -971,13 +1564,10 @@ public class frmClient extends JFrame {
     private void loadAttachmentPreview(JButton target, long id) {
         new SwingWorker<BufferedImage, Void>() {
             @Override protected BufferedImage doInBackground() throws Exception {
-                Response response = call("GET_ATTACHMENT", Map.of("id", id));
-                if (!response.ok) throw new IllegalArgumentException(response.message);
-                Map<?, ?> data = (Map<?, ?>) response.data;
-                byte[] bytes = Base64.getDecoder().decode(String.valueOf(data.get("imageBase64")));
-                return ImageIO.read(new ByteArrayInputStream(bytes));
+                return ImageIO.read(new ByteArrayInputStream(downloadAttachment(id, "imageBase64")));
             }
             @Override protected void done() {
+                if (target.getParent() == null || !SwingUtilities.isDescendingFrom(target, feedPanel)) return;
                 try {
                     BufferedImage image = get();
                     if (image == null) throw new IllegalArgumentException("Tệp không phải ảnh đọc được.");
@@ -998,12 +1588,12 @@ public class frmClient extends JFrame {
     }
 
     private void schedulePreviewFit() {
-        if (imagePreviews.isEmpty() || centerColumn == null) return;
+        if (imagePreviews.isEmpty()) return;
         int generation = ++previewGeneration;
         if (previewWorker != null) previewWorker.cancel(true);
         List<PreviewSpec> specs = new ArrayList<>();
         for (Preview preview : imagePreviews) {
-            int cardWidth = preview.button.getParent() == null ? centerColumn.getWidth() : preview.button.getParent().getWidth();
+            int cardWidth = preview.button.getParent() == null ? feedScroll.getWidth() : preview.button.getParent().getWidth();
             int available = Math.max(240, Math.min(760, cardWidth - 36));
             specs.add(new PreviewSpec(preview, available));
         }
@@ -1050,17 +1640,30 @@ public class frmClient extends JFrame {
     private void showAttachment(long id) {
         for (Preview preview : imagePreviews) {
             if (preview.id != id) continue;
-            int width = preview.image.getWidth(), height = preview.image.getHeight();
-            double scale = Math.min(1.0, Math.min(1100.0 / width, 760.0 / height));
-            JLabel view = new JLabel(new ImageIcon(preview.image.getScaledInstance(
-                    Math.max(1, (int) (width * scale)), Math.max(1, (int) (height * scale)), java.awt.Image.SCALE_SMOOTH)));
-            JScrollPane pane = new JScrollPane(view);
-            pane.setPreferredSize(new Dimension(Math.min(1140, Math.max(360, (int) (width * scale) + 24)),
-                    Math.min(800, Math.max(240, (int) (height * scale) + 24))));
-            JOptionPane.showMessageDialog(this, pane, "Ảnh đính kèm", JOptionPane.PLAIN_MESSAGE);
+            showImage(preview.image, "Ảnh đính kèm");
             return;
         }
         setStatus("Ảnh đính kèm chưa tải xong.", false);
+    }
+
+    private static BufferedImage scaleImage(BufferedImage source, int maxWidth, int maxHeight) {
+        double scale = Math.min(1.0, Math.min((double) maxWidth / source.getWidth(), (double) maxHeight / source.getHeight()));
+        if (scale == 1.0) return source;
+        BufferedImage image = new BufferedImage(Math.max(1, (int) (source.getWidth() * scale)),
+                Math.max(1, (int) (source.getHeight() * scale)), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        graphics.drawImage(source, 0, 0, image.getWidth(), image.getHeight(), null);
+        graphics.dispose();
+        return image;
+    }
+
+    private void showImage(BufferedImage source, String title) {
+        Rectangle screen = getGraphicsConfiguration().getBounds();
+        BufferedImage image = scaleImage(source, Math.min(1100, screen.width - 120), Math.min(760, screen.height - 160));
+        JScrollPane pane = new JScrollPane(new JLabel(new ImageIcon(image)));
+        pane.setPreferredSize(new Dimension(Math.max(280, image.getWidth() + 24), Math.max(160, image.getHeight() + 24)));
+        JOptionPane.showMessageDialog(this, pane, title, JOptionPane.PLAIN_MESSAGE);
     }
 
     private void confirmDeletePost(long id) {
@@ -1082,15 +1685,64 @@ public class frmClient extends JFrame {
     }
 
     private void runAction(String command, Map<String, Object> data, Runnable success) {
+        runAction(command, data, response -> success.run());
+    }
+
+    private void runAction(String command, Map<String, Object> data, Consumer<Response> success) {
         new SwingWorker<Response, Void>() {
             @Override protected Response doInBackground() throws Exception { return call(command, data); }
             @Override protected void done() {
                 try {
                     Response response = get();
                     if (!response.ok) throw new IllegalArgumentException(response.message);
-                    setStatus("Đã cập nhật.", false);
-                    success.run();
+                    setStatus(response.data instanceof String message ? message : "Đã cập nhật.", false);
+                    success.accept(response);
                 } catch (Exception ex) { setStatus(message(ex), true); }
+            }
+        }.execute();
+    }
+
+    private void openNotifications() {
+        if (notificationInbox == null || !notificationInbox.isDisplayable()) {
+            notificationInbox = new NotificationInbox(this, this::call, this::refreshNotificationCount,
+                    postId -> selectFeed(new FeedSelection(FeedMode.SINGLE, 0, postId)));
+        }
+        notificationInbox.setVisible(true);
+        notificationInbox.toFront();
+        notificationInbox.reload();
+        refreshNotificationCount();
+    }
+
+    private void refreshNotificationCount() {
+        if (notificationPoll == null || !notificationPoll.isRunning()) return;
+        if (notificationCountPending) {
+            notificationCountDirty = true;
+            return;
+        }
+        notificationCountPending = true;
+        if (notificationInbox != null && notificationInbox.isShowing()) notificationInbox.reload();
+        new SwingWorker<Response, Void>() {
+            @Override protected Response doInBackground() throws Exception {
+                return call("UNREAD_NOTIFICATIONS", Map.of());
+            }
+
+            @Override protected void done() {
+                try {
+                    Response response = get();
+                    if (response.ok && response.data instanceof Number count) {
+                        long unread = count.longValue();
+                        notificationsButton.setText(unread > 0 ? "Thông báo (" + (unread > 99 ? "99+" : unread) + ")" : "Thông báo");
+                        notificationsButton.setToolTipText(unread + " thông báo chưa đọc");
+                    }
+                } catch (Exception ignored) {
+                    // A periodic check will retry without interrupting the feed.
+                } finally {
+                    notificationCountPending = false;
+                    if (notificationCountDirty) {
+                        notificationCountDirty = false;
+                        refreshNotificationCount();
+                    }
+                }
             }
         }.execute();
     }
@@ -1123,11 +1775,21 @@ public class frmClient extends JFrame {
                         && data.get("postId") instanceof Number id && data.get("likes") instanceof Number count) {
                     LikeControl control = likeControls.get(id.longValue());
                     if (control != null) control.receiveCount(count.longValue());
+                    if (notificationDebounce != null) notificationDebounce.restart();
                 } else if ("COMMENT".equals(type) && event.get("data") instanceof Map<?, ?> data
                         && data.get("postId") instanceof Number id) {
                     if (data.get("created") instanceof String) receiveComments(id.longValue(), List.of(data));
                     else loadThread(id.longValue());
-                } else if (Set.of("POST", "RATE", "DELETE_POST", "DELETE_COMMENT").contains(type)) {
+                    if (notificationDebounce != null) notificationDebounce.restart();
+                } else if ("POST_EDITED".equals(type) && event.get("data") instanceof Map<?, ?> data) {
+                    applyPostEdit(data);
+                } else if ("POST_PINNED".equals(type) && event.get("data") instanceof Map<?, ?> data) {
+                    applyPostPin(data);
+                } else if ("RATE".equals(type) && event.get("data") instanceof Map<?, ?> data
+                        && data.get("postId") instanceof Number id) {
+                    RatingControl control = ratingControls.get(id.longValue());
+                    if (control != null) control.receiveSummary(data);
+                } else if (Set.of("POST", "DELETE_POST", "DELETE_COMMENT").contains(type)) {
                     refreshFeed();
                 }
             } catch (Exception ignored) { }
@@ -1145,7 +1807,7 @@ public class frmClient extends JFrame {
         target.setVisible(text != null && !text.isBlank());
     }
 
-    private String message(Exception error) {
+    private String message(Throwable error) {
         return ForumTheme.requestError(error, "Có lỗi khi kết nối máy chủ.");
     }
 
@@ -1164,6 +1826,156 @@ public class frmClient extends JFrame {
 
     private String number(Object value) { return value instanceof Number number ? String.valueOf(number.intValue()) : String.valueOf(value); }
     private String escape(String value) { return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;"); }
+
+    private enum FeedMode { ALL, SAVED, SINGLE }
+
+    private record FeedSelection(FeedMode mode, int offset, long postId) { }
+
+    private record LoadedFeed(List<Map<String, Object>> posts, boolean hasMore, int pageSize) { }
+
+    private record PostView(Map<String, Object> post, JPanel row, JTextArea body, JLabel markers,
+                            JMenuItem save, JMenuItem pin, JPanel media) { }
+
+    private final class RatingControl {
+        private final long postId;
+        private final JButton button = ForumTheme.softButton("Đánh giá");
+        private final JPanel panel = new JPanel(new BorderLayout(0, 4));
+        private final JLabel selection = ForumTheme.muted("");
+        private final JTextArea feedback = statusArea("Lỗi đánh giá");
+        private final List<JButton> stars = new ArrayList<>();
+        private double average;
+        private long ratings = -1;
+        private int myStars;
+        private int requestedStars;
+        private boolean pending;
+        private boolean syncRequested;
+
+        RatingControl(long postId) {
+            this.postId = postId;
+            button.getAccessibleContext().setAccessibleName("Đánh giá bài viết");
+            button.setEnabled(!guest);
+            panel.setBackground(ForumTheme.CANVAS);
+            panel.setBorder(new EmptyBorder(8, 10, 8, 10));
+            panel.setVisible(false);
+
+            JPanel choices = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+            choices.setOpaque(false);
+            for (int score = 1; score <= 5; score++) {
+                int value = score;
+                JButton star = ForumTheme.softButton("☆");
+                star.setFont(star.getFont().deriveFont(Font.PLAIN, 21f));
+                star.setBorder(new EmptyBorder(2, 7, 2, 7));
+                star.setPreferredSize(new Dimension(35, 32));
+                star.setToolTipText(value + " sao");
+                star.getAccessibleContext().setAccessibleName(value + " sao");
+                star.addMouseListener(new MouseAdapter() {
+                    @Override public void mouseEntered(MouseEvent e) {
+                        if (star.isEnabled()) showStars(value);
+                    }
+
+                    @Override public void mouseExited(MouseEvent e) {
+                        showStars(requestedStars == 0 ? myStars : requestedStars);
+                    }
+                });
+                star.addActionListener(e -> {
+                    if (requestedStars != 0) return;
+                    requestedStars = value;
+                    setStatus(feedback, "", false);
+                    updateView();
+                    if (!pending) request(value);
+                });
+                stars.add(star);
+                choices.add(star);
+            }
+            panel.add(selection, BorderLayout.NORTH);
+            panel.add(choices, BorderLayout.CENTER);
+            panel.add(feedback, BorderLayout.SOUTH);
+            button.addActionListener(e -> {
+                panel.setVisible(!panel.isVisible());
+                if (panel.isVisible()) stars.get(Math.max(0, myStars - 1)).requestFocusInWindow();
+            });
+        }
+
+        void bind(Map<String, Object> post) {
+            if (!pending) {
+                readSummary(post);
+                if (post.get("myStars") instanceof Number score) myStars = score.intValue();
+            }
+            updateView();
+        }
+
+        void receiveSummary(Map<?, ?> data) {
+            readSummary(data);
+            updateView();
+            syncRequested = true;
+            if (!pending) request(0);
+        }
+
+        private void readSummary(Map<?, ?> data) {
+            if (data.get("average") instanceof Number score) average = score.doubleValue();
+            if (data.get("ratings") instanceof Number total) ratings = total.longValue();
+        }
+
+        private void request(int score) {
+            boolean saving = score != 0;
+            pending = true;
+            if (!saving) syncRequested = false;
+            new SwingWorker<Response, Void>() {
+                @Override protected Response doInBackground() throws Exception {
+                    return saving ? call("RATE", Map.of("postId", postId, "stars", score, "includeRating", true))
+                            : call("RATE_STATE", Map.of("postId", postId));
+                }
+
+                @Override protected void done() {
+                    if (ratingControls.get(postId) != RatingControl.this) return;
+                    try {
+                        Response response = get();
+                        if (!response.ok) throw new IllegalArgumentException(response.message);
+                        if (response.data instanceof Map<?, ?> data) {
+                            if (!syncRequested) readSummary(data);
+                            if (data.get("myStars") instanceof Number saved) myStars = saved.intValue();
+                        } else if (saving) {
+                            myStars = score;
+                        }
+                        if (saving && panel.isVisible()) {
+                            Component focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                            panel.setVisible(false);
+                            if (focused != null && panel.isAncestorOf(focused)) button.requestFocusInWindow();
+                        }
+                    } catch (Exception error) {
+                        if (saving) setStatus(feedback, message(error), true);
+                    } finally {
+                        pending = false;
+                        if (saving) requestedStars = 0;
+                        updateView();
+                        if (requestedStars != 0) request(requestedStars);
+                        else if (syncRequested) request(0);
+                    }
+                }
+            }.execute();
+        }
+
+        private void updateView() {
+            String score = String.format(Locale.ROOT, "%.1f", average);
+            button.setText(average > 0 ? "★ " + score : "Đánh giá");
+            String summary = average > 0 ? score + "/5" : "Chưa có đánh giá";
+            if (ratings > 0) summary += " · " + ratings + " lượt";
+            button.setToolTipText(summary + (guest ? " · Đăng nhập để đánh giá" : ""));
+            selection.setText(requestedStars != 0 ? "Đang lưu đánh giá…"
+                    : myStars > 0 ? "Bạn đã đánh giá " + myStars + "/5 sao" : "Chọn số sao để đánh giá");
+            stars.forEach(star -> star.setEnabled(requestedStars == 0));
+            showStars(requestedStars == 0 ? myStars : requestedStars);
+        }
+
+        private void showStars(int selected) {
+            for (int i = 0; i < stars.size(); i++) {
+                JButton star = stars.get(i);
+                boolean filled = i < selected;
+                star.setText(filled ? "★" : "☆");
+                star.setForeground(filled ? ForumTheme.ACCENT_DARK : ForumTheme.MUTED);
+            }
+        }
+    }
 
     private final class LikeControl {
         private final long postId;

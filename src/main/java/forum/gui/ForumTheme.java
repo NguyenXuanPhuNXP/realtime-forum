@@ -1,11 +1,9 @@
 package forum.gui;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridBagLayout;
 import java.awt.RenderingHints;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -16,7 +14,6 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.border.EmptyBorder;
@@ -127,49 +124,6 @@ final class ForumTheme {
         Graphics2D copy = (Graphics2D) graphics.create();
         copy.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         return copy;
-    }
-
-    static void styleAuthCard(JPanel root, JPanel card, JLabel title, JTextArea feedback) {
-        root.setLayout(new GridBagLayout());
-        root.setBackground(CANVAS);
-        root.setBorder(new EmptyBorder(20, 20, 20, 20));
-        root.add(card);
-        card.setBackground(SURFACE);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(LINE), new EmptyBorder(20, 22, 16, 22)));
-        title.setForeground(INK);
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 24f));
-        feedback.setOpaque(false);
-        feedback.setForeground(MUTED);
-        feedback.setFont(title.getFont().deriveFont(Font.PLAIN, 12f));
-        feedback.setRows(2);
-        feedback.setColumns(32);
-        feedback.setLineWrap(true);
-        feedback.setWrapStyleWord(true);
-        feedback.setEditable(false);
-        feedback.setFocusable(false);
-        feedback.getAccessibleContext().setAccessibleName("Thông báo");
-    }
-
-    static JScrollPane feedbackScroll(JTextArea feedback) {
-        JScrollPane scroll = new JScrollPane(feedback);
-        scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.setOpaque(false);
-        scroll.getViewport().setOpaque(false);
-        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        return scroll;
-    }
-
-    static JPanel fieldRow(JLabel label, JTextField field, int columns) {
-        JPanel row = new JPanel(new BorderLayout(0, 6));
-        row.setOpaque(false);
-        label.setLabelFor(field);
-        label.setForeground(INK);
-        styleField(field);
-        field.setColumns(columns);
-        row.add(label, BorderLayout.NORTH);
-        row.add(field, BorderLayout.CENTER);
-        return row;
     }
 
     static void feedback(JTextArea target, String message, boolean error) {
