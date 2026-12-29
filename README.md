@@ -1,6 +1,6 @@
 # Realtime Forum
 
-Diễn đàn mini viết bằng Java 17, MySQL và Swing. Đây là **một project NetBeans duy nhất** (Maven); server và client là hai chức năng chạy riêng trong cùng project. Hai cửa sổ `ClientFrame` và `ServerFrame` có cặp `.java`/`.form` để NetBeans GUI Builder nhận diện. Các form theo mẫu dự án NetBeans đã tham khảo: JFrame Form, `initComponents`, tên lớp `frm...`/`Server`, tách gói Client/Server, lớp truy cập DB riêng.
+Diễn đàn mini viết bằng Java 17, MySQL và Swing. Đây là **một project NetBeans duy nhất** (Maven); server và client là hai chức năng chạy riêng trong cùng project. Các form `frmLogin`, `frmRegister`, `frmClient`, `frmAdmin` và `frmServer` có cặp `.java`/`.form` để NetBeans GUI Builder nhận diện. Các form theo mẫu dự án NetBeans đã tham khảo: JFrame Form, `initComponents`, tên lớp theo quy ước `frm...`, tách gói Client/Server, lớp truy cập DB riêng.
 
 ## Mẫu tham khảo và lựa chọn
 
@@ -47,10 +47,7 @@ Chạy `src/main/resources/schema.sql` bằng MySQL 8+. Các bảng độc lập
 
    Trước khi chia sẻ môi trường, dùng mật khẩu riêng mạnh.
 5. Cấu hình biến môi trường server: `FORUM_DB_URL=jdbc:mysql://localhost:3306/realtime_forum?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC`, `FORUM_DB_USER`, `FORUM_DB_PASSWORD`; tùy chọn `FORUM_UPLOAD_DIR` (mặc định `uploads`).
-6. Chạy project bằng **Run Project (F6)**. Nếu không truyền tham số, `Launcher` hiện hộp chọn **Khởi chạy Server**, **Mở đăng nhập Client** hoặc **Hủy**; server và form đăng nhập không tự mở chung.
-   - Chọn **Khởi chạy Server** trên máy chủ. Màn hình Server khởi động TCP 5050 và WebSocket 5051.
-   - Chọn **Mở đăng nhập Client** trên máy người dùng. Chỉ hiện form đăng nhập; người dùng nhập IP LAN của máy chủ và cổng TCP 5050.
-   - Có thể cấu hình chạy thẳng trong NetBeans bằng tham số chương trình `server` hoặc `client`. `server` chỉ mở ServerFrame; `client` chỉ mở LoginFrame. Khi muốn nhiều client, chạy thêm các cấu hình `client` riêng.
+6. Chạy **Run Project (F6)** để mở riêng form đăng nhập Client. F6 không khởi động server. Để chạy Server riêng trong NetBeans, mở `ServerLauncher.java` trong `forum.gui`, nhấn chuột phải và chọn **Run File** (Shift+F6). Server mở TCP 5050 và WebSocket 5051. Có thể dùng `Launcher` với tham số `server` để mở server-only hoặc `client` để mở login-only.
 7. Trang đăng nhập mặc định dùng `127.0.0.1`, TCP 5050. Từ đây mở trang đăng ký riêng; người đăng ký luôn nhận vai trò USER. Quản trị viên được cấp role bằng thao tác quản trị DB có chủ đích, không có lựa chọn admin ở biểu mẫu. Đăng nhập USER mở bảng tin; đăng nhập ADMIN mở Trung tâm quản trị.
 
 ## Demo LAN / Internet
@@ -58,12 +55,12 @@ Chạy `src/main/resources/schema.sql` bằng MySQL 8+. Các bảng độc lập
 LAN (tách máy server và client):
 
 1. Cài Java 17+ trên các máy. Cài MySQL và cấu hình `FORUM_DB_URL`, `FORUM_DB_USER`, `FORUM_DB_PASSWORD` **chỉ trên máy server**; máy client không cần MySQL.
-2. Mở project trong NetBeans trên máy server, chọn **Run Project (F6) > Khởi chạy Server**. Server bind vào `0.0.0.0`, tức tất cả giao diện mạng của máy chủ; cổng mặc định TCP 5050 và WebSocket 5051.
-3. Xác định IPv4 LAN của máy chủ (Windows: `ipconfig`). Trong Windows Defender Firewall, cho phép kết nối vào TCP 5050 và 5051 trên mạng LAN/private. Không cần mở cổng MySQL cho các máy client.
-4. Mở cùng project trên máy client trong NetBeans, chạy **Run Project (F6) > Mở đăng nhập Client**. Nhập IP LAN máy chủ (ví dụ `192.168.1.20`) và TCP `5050`, sau đó đăng nhập hoặc chọn chế độ khách. Client tự kết nối WebSocket cùng host tại cổng TCP + 1 (`5051`).
-5. Lặp bước 4 trên các máy client khác để demo nhiều client và cập nhật realtime.
+2. Mở project trong NetBeans trên máy server, mở `ServerLauncher.java` rồi chọn **Run File (Shift+F6)**. Server bind vào `0.0.0.0` (mọi giao diện mạng), TCP 5050 và WebSocket 5051.
+3. Xác định IPv4 LAN máy chủ bằng `ipconfig`. Trong Windows Defender Firewall, cho phép inbound TCP 5050 và 5051 trên mạng Private. Không cần mở MySQL ra LAN.
+4. Trên máy client, mở cùng project và nhấn **Run Project (F6)** để chỉ mở form đăng nhập. Nhập IP LAN máy chủ (ví dụ `192.168.1.20`) và cổng TCP `5050`; WebSocket dùng cùng host ở cổng `5051`.
+5. Lặp lại bước 4 trên các máy client khác để demo realtime.
 
-Nếu không kết nối được, kiểm tra hai máy cùng LAN, IP chưa đổi, server vẫn đang chạy, và firewall cho phép cả TCP 5050 lẫn 5051. Không dùng `127.0.0.1` trên máy client vì địa chỉ đó trỏ về chính máy client. Không mở MySQL ra LAN nếu không cần.
+Nếu không kết nối được, kiểm tra hai máy cùng LAN, IP chưa đổi, server còn chạy và firewall cho phép cả hai cổng. Không nhập `127.0.0.1` trên máy client vì địa chỉ đó trỏ về chính máy client.
 
 Internet: đặt server trên máy có IP công cộng hoặc VPS; mở/chuyển tiếp TCP 5050 và 5051, cấu hình DNS/IP công cộng trong client. Không công khai MySQL. Dùng VPN hoặc tunnel bảo mật; trước triển khai thật cần TLS cho cả TCP và WSS, quản lý secrets, giới hạn firewall và kiểm tra tải. Mẫu hiện tại dùng `ws://` và TCP thuần cho mục đích demo, không mã hóa lưu lượng.
 
@@ -83,16 +80,16 @@ Server có giới hạn tần suất theo token/IP, chặn nội dung trùng g�
 
 ## Giao diện phiên bản hiện tại
 
-- `LoginFrame` và `RegisterFrame` là các form Swing riêng có cặp `.java`/`.form`; đăng ký kiểm tra đầu vào và không cho chọn role.
+- `frmLogin` và `frmRegister` là các form Swing riêng có cặp `.java`/`.form`; đăng ký kiểm tra đầu vào và không cho chọn role.
 - Tài khoản USER sau đăng nhập vào bảng tin dạng thẻ. Mỗi thẻ có tác giả, thời gian, nội dung, lượt thích, điểm trung bình, các bình luận/trả lời, phản hồi realtime và tùy chọn xem ảnh lưu trên server. Nút xóa bài/bình luận chỉ hiện với nội dung của chính tài khoản; server vẫn kiểm quyền.
-- Tài khoản ADMIN được điều hướng sang `AdminFrame`, gồm các mục tài khoản, bài viết và bình luận. Lệnh `ADMIN_LIST_*` và `ADMIN_TOGGLE_USER` luôn được xác thực lại role ở server.
+- Tài khoản ADMIN được điều hướng sang `frmAdmin`, gồm các mục tài khoản, bài viết và bình luận. Lệnh `ADMIN_LIST_*` và `ADMIN_TOGGLE_USER` luôn được xác thực lại role ở server.
 - Admin mở bảng tin bằng nút **Mở bảng tin**. Quản lý tài khoản đổi trạng thái khóa/mở; quản lý bài và bình luận dùng xóa mềm.
 - Mỗi bài có tối đa một lượt thích cho một người dùng; nhấn lại để bỏ thích. Chạy migration `src/main/resources/migration_v2_post_likes.sql` một lần để thêm bảng `post_likes`. Migration dùng `CREATE TABLE IF NOT EXISTS`, không xóa hay sửa dữ liệu cũ. Dự án đã được cập nhật `schema.sql` cho cài đặt mới.
 - Ảnh JPEG/PNG/GIF tối đa 5 MiB và 40 megapixel; server kiểm tra nội dung ảnh, không dựa vào phần mở rộng do client gửi. Tên ảnh chỉ là metadata, đường dẫn lưu dùng UUID. Lệnh tải ảnh cũng tra ID trong DB và kiểm tra đường dẫn nằm dưới thư mục upload.
 
 ## Lưu ý vận hành
 
-- Nếu server cũ đang chạy, bấm **Dừng** trên cửa sổ server trước khi Run Project lại để tránh chiếm cổng. Mỗi máy client mở cùng project trong NetBeans, đặt tham số Run là `client`, rồi đăng nhập bằng IP LAN của máy server; cùng project Maven có thể chạy ở nhiều máy.
+- Nếu server cũ đang chạy, bấm **Dừng** trước khi khởi chạy server lần nữa để tránh chiếm cổng. Mỗi máy client chạy F6; máy chủ chạy riêng `ServerLauncher.java` bằng Shift+F6.
 - Không chạy lại toàn bộ `schema.sql` trên cơ sở dữ liệu đang có chỉ để cập nhật giao diện. Với CSDL hiện hữu chỉ chạy migration v2 ở trên; sao lưu định kỳ vẫn cần thiết.
 - README mô tả cấu hình mẫu. Biến môi trường hiện tại và thông tin kết nối của bạn không bị thay đổi bởi các thay đổi giao diện.
 
