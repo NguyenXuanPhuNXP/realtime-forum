@@ -1,6 +1,6 @@
 # Realtime Forum
 
-Diễn đàn mini viết bằng Java 17, MySQL và Swing. Đây là **một project NetBeans duy nhất** (Maven); server và client là hai chức năng chạy riêng trong cùng project. Hai cửa sổ `ClientFrame` và `ServerFrame` có cặp `.java`/`.form` để NetBeans GUI Builder nhận diện. Các form theo mẫu dự án NetBeans đã tham khảo: JFrame Form, `initComponents`, tên lớp `frm...`/`Server`, tách gói Client/Server, lớp truy cập DB riêng.
+Diễn đàn mini viết bằng Java 17, MySQL và Swing. Đây là **một project NetBeans duy nhất** (Maven); server và client là hai chức năng chạy riêng trong cùng project. Các form `frmLogin`, `frmRegister`, `frmClient`, `frmAdmin` và `frmServer` có cặp `.java`/`.form` để NetBeans GUI Builder nhận diện. Các form theo mẫu dự án NetBeans đã tham khảo: JFrame Form, `initComponents`, tên lớp theo quy ước `frm...`, tách gói Client/Server, lớp truy cập DB riêng.
 
 ## Mẫu tham khảo và lựa chọn
 
@@ -80,9 +80,9 @@ Server có giới hạn tần suất theo token/IP, chặn nội dung trùng g�
 
 ## Giao diện phiên bản hiện tại
 
-- `LoginFrame` và `RegisterFrame` là các form Swing riêng có cặp `.java`/`.form`; đăng ký kiểm tra đầu vào và không cho chọn role.
+- `frmLogin` và `frmRegister` là các form Swing riêng có cặp `.java`/`.form`; đăng ký kiểm tra đầu vào và không cho chọn role.
 - Tài khoản USER sau đăng nhập vào bảng tin dạng thẻ. Mỗi thẻ có tác giả, thời gian, nội dung, lượt thích, điểm trung bình, các bình luận/trả lời, phản hồi realtime và tùy chọn xem ảnh lưu trên server. Nút xóa bài/bình luận chỉ hiện với nội dung của chính tài khoản; server vẫn kiểm quyền.
-- Tài khoản ADMIN được điều hướng sang `AdminFrame`, gồm các mục tài khoản, bài viết và bình luận. Lệnh `ADMIN_LIST_*` và `ADMIN_TOGGLE_USER` luôn được xác thực lại role ở server.
+- Tài khoản ADMIN được điều hướng sang `frmAdmin`, gồm các mục tài khoản, bài viết và bình luận. Lệnh `ADMIN_LIST_*` và `ADMIN_TOGGLE_USER` luôn được xác thực lại role ở server.
 - Admin mở bảng tin bằng nút **Mở bảng tin**. Quản lý tài khoản đổi trạng thái khóa/mở; quản lý bài và bình luận dùng xóa mềm.
 - Mỗi bài có tối đa một lượt thích cho một người dùng; nhấn lại để bỏ thích. Chạy migration `src/main/resources/migration_v2_post_likes.sql` một lần để thêm bảng `post_likes`. Migration dùng `CREATE TABLE IF NOT EXISTS`, không xóa hay sửa dữ liệu cũ. Dự án đã được cập nhật `schema.sql` cho cài đặt mới.
 - Ảnh JPEG/PNG/GIF tối đa 5 MiB và 40 megapixel; server kiểm tra nội dung ảnh, không dựa vào phần mở rộng do client gửi. Tên ảnh chỉ là metadata, đường dẫn lưu dùng UUID. Lệnh tải ảnh cũng tra ID trong DB và kiểm tra đường dẫn nằm dưới thư mục upload.

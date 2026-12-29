@@ -8,7 +8,7 @@
 
 - Quan sát: bài có 3 bình luận hiển thị theo nhánh. Bình luận gốc đầu tiên xuất hiện trước; câu trả lời của nó được đặt ngay phía dưới, thụt vào và có dòng trích dẫn chỉ tác giả/nội dung bình luận cha; bình luận gốc tiếp theo xuất hiện sau nhánh này.
 - Kết quả: không tái hiện lỗi thứ tự trả lời; không thấy tràn hoặc cắt nội dung trong vùng bình luận ở kích thước cửa sổ đã mở.
-- Mã liên quan: `src/main/java/forum/gui/ClientFrame.java` — dựng cây bình luận theo parent ID bằng duyệt depth-first có thứ tự; orphan do cha đã xóa được hiển thị như mục gốc; dòng phản hồi có excerpt và tooltip đầy đủ.
+- Mã liên quan: `src/main/java/forum/gui/frmClient.java` — dựng cây bình luận theo parent ID bằng duyệt depth-first có thứ tự; orphan do cha đã xóa được hiển thị như mục gốc; dòng phản hồi có excerpt và tooltip đầy đủ.
 - Build: NetBeans F11 (`Build (RealtimeForum)`) — `BUILD SUCCESS`; biên dịch 13 tệp Java. Maven báo không có test để chạy.
 - Thao tác dữ liệu: chỉ tải feed/comment có sẵn, không đăng/xóa/sửa nội dung, không chạy script hoặc migration DB.
 
