@@ -17,6 +17,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -54,6 +55,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.Scrollable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
@@ -387,7 +389,7 @@ public class frmClient extends JFrame {
         else {
             JPanel guestNote = ForumTheme.card();
             guestNote.setLayout(new BorderLayout(10, 0));
-            guestNote.add(ForumTheme.muted("Bạn đang xem với tư cách khách. Đăng nhập để tham gia thảo luận."), BorderLayout.CENTER);
+            guestNote.add(wrappedNote("Bạn đang xem với tư cách khách. Đăng nhập để tham gia thảo luận.", 300), BorderLayout.CENTER);
             JButton login = ForumTheme.primaryButton("Đăng nhập");
             login.addActionListener(e -> openLogin());
             guestNote.add(login, BorderLayout.EAST);
@@ -399,7 +401,7 @@ public class frmClient extends JFrame {
         top.add(status);
         center.add(top, BorderLayout.NORTH);
 
-        feedPanel = new JPanel();
+        feedPanel = new FeedPanel();
         feedPanel.setOpaque(false);
         feedPanel.setLayout(new BoxLayout(feedPanel, BoxLayout.Y_AXIS));
         feedScroll = new JScrollPane(feedPanel);
@@ -408,6 +410,9 @@ public class frmClient extends JFrame {
         feedScroll.getViewport().setOpaque(false);
         feedScroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         feedScroll.getVerticalScrollBar().setUnitIncrement(20);
+        feedScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent e) { schedulePreviewFit(); }
+        });
         center.add(feedScroll, BorderLayout.CENTER);
         return center;
     }
@@ -659,7 +664,7 @@ public class frmClient extends JFrame {
     private JPanel postCard(Map<String, Object> post) {
         long id = ((Number) post.get("id")).longValue();
         JPanel card = ForumTheme.card();
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setLayout(new GridBagLayout());
         card.setAlignmentX(Component.CENTER_ALIGNMENT);
         card.setMaximumSize(new Dimension(900, Integer.MAX_VALUE));
 
@@ -692,13 +697,13 @@ public class frmClient extends JFrame {
         menu.addActionListener(e -> popup.show(menu, 0, menu.getHeight()));
         head.add(menu, BorderLayout.EAST);
         head.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(head);
+        addCardRow(card, head);
 
         JLabel subject = ForumTheme.heading("Bài viết  #" + id, 12f);
         subject.setForeground(ForumTheme.ACCENT_DARK);
         subject.setBorder(new EmptyBorder(14, 2, 2, 2));
         subject.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(subject);
+        addCardRow(card, subject);
         JTextArea body = new JTextArea(String.valueOf(post.get("body")));
         body.setLineWrap(true);
         body.setWrapStyleWord(true);
@@ -709,7 +714,7 @@ public class frmClient extends JFrame {
         body.setFont(body.getFont().deriveFont(15f));
         body.setBorder(new EmptyBorder(4, 2, 12, 2));
         body.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(body);
+        addCardRow(card, body);
         addAttachments(card, post);
 
         JPanel stats = new JPanel(new BorderLayout());
@@ -722,8 +727,8 @@ public class frmClient extends JFrame {
         stats.add(score, BorderLayout.EAST);
         stats.setBorder(new EmptyBorder(10, 2, 8, 2));
         stats.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(stats);
-        card.add(new javax.swing.JSeparator());
+        addCardRow(card, stats);
+        addCardRow(card, new javax.swing.JSeparator());
 
         JPanel actions = new JPanel(new java.awt.GridLayout(1, 3, 8, 0));
         actions.setOpaque(false);
@@ -737,11 +742,11 @@ public class frmClient extends JFrame {
         actions.add(share);
         actions.setBorder(new EmptyBorder(8, 0, 8, 0));
         actions.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(actions);
+        addCardRow(card, actions);
 
         JPanel comments = buildComments(post, id);
         comments.setAlignmentX(Component.LEFT_ALIGNMENT);
-        card.add(comments);
+        addCardRow(card, comments);
         commentsToggle.addActionListener(e -> {
             comments.setVisible(!comments.isVisible());
             commentsToggle.setText((comments.isVisible() ? "Ẩn bình luận" : "Xem bình luận") + " (" + number(post.get("comments")) + ")");
@@ -762,8 +767,8 @@ public class frmClient extends JFrame {
             rating.add(rate);
             rating.setAlignmentX(Component.LEFT_ALIGNMENT);
             rate.addActionListener(e -> runAction("RATE", Map.of("postId", id, "stars", stars.getSelectedItem()), this::refreshFeed));
-            card.add(rating);
-            card.add(buildCommentComposer(id, null));
+            addCardRow(card, rating);
+            addCardRow(card, buildCommentComposer(id, null));
         }
         return card;
     }
@@ -961,10 +966,22 @@ public class frmClient extends JFrame {
             preview.setAlignmentX(Component.LEFT_ALIGNMENT);
             preview.getAccessibleContext().setAccessibleName("Ảnh đính kèm; mở để xem kích thước lớn");
             preview.addActionListener(e -> showAttachment(id));
-            card.add(preview);
-            card.add(Box.createVerticalStrut(5));
+            addCardRow(card, preview);
+            addCardRow(card, Box.createVerticalStrut(5));
             loadAttachmentPreview(preview, id);
         }
+    }
+
+    /** Place each feed section in a full-width grid row with a shared left edge. */
+    private static void addCardRow(JPanel card, Component component) {
+        GridBagConstraints constraints = new GridBagConstraints();
+        constraints.gridx = 0;
+        constraints.gridy = card.getComponentCount();
+        constraints.weightx = 1;
+        constraints.fill = GridBagConstraints.HORIZONTAL;
+        constraints.anchor = GridBagConstraints.WEST;
+        constraints.insets = new Insets(0, 0, 0, 0);
+        card.add(component, constraints);
     }
 
     private void loadAttachmentPreview(JButton target, long id) {
@@ -1189,6 +1206,16 @@ public class frmClient extends JFrame {
         @Override public void onOpen(Session session, EndpointConfig config) {
             session.addMessageHandler(String.class, ui::onEvent);
         }
+    }
+
+    private static final class FeedPanel extends JPanel implements Scrollable {
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) { return 24; }
+        @Override public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(24, (orientation == SwingConstants.VERTICAL ? visibleRect.height : visibleRect.width) - 24);
+        }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() { return false; }
     }
 }
 
